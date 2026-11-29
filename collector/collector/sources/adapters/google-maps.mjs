@@ -634,9 +634,11 @@ export async function lookupPlaceByTextNear(textQuery, near, apiKey) {
   if (hasNear) {
     body.locationBias = { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 2000 } };
   }
-  let res;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  let data = null;
   try {
-    res = await fetchWithTimeout("https://places.googleapis.com/v1/places:searchText", {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -644,10 +646,15 @@ export async function lookupPlaceByTextNear(textQuery, near, apiKey) {
         "X-Goog-FieldMask": "places.id,places.location,places.displayName,places.googleMapsUri",
       },
       body: JSON.stringify(body),
-    }, "Google Places lookup request");
-  } catch { return null; }
-  if (!res.ok) return null;
-  const data = await res.json().catch(() => null);
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    data = await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
   const p = data?.places?.[0];
   const id = String(p?.id || "").trim();
   const lat = Number(p?.location?.latitude);
