@@ -1766,7 +1766,10 @@ function resolveDomainMetadata(html, finalUrl, sourceUrl, options = {}) {
   if (host.includes("wongnai.com")) return extractWongnaiEnrichment(html, finalUrl, generic, options);
   if (WIKIPEDIA_HOST_RE.test(host)) return extractWikipediaEnrichment(generic, finalUrl, options.wikipediaPage);
   if (isRecognizedGoogleMapsUrl(finalUrl || sourceUrl) || isRecognizedGoogleMapsUrl(sourceUrl)) {
-    return extractGoogleMapsLinkEnrichment(finalUrl || sourceUrl, generic);
+    return {
+      ...extractGoogleMapsLinkEnrichment(finalUrl || sourceUrl, generic),
+      static_map_center: extractStaticMapCenter(extractMetaContent(html, "og:image", "property")),
+    };
   }
   if (host.includes("facebook.com") || host.includes("fb.com")) return extractFacebookEnrichment(html, generic);
   if (host.includes("tiktok.com")) return extractTikTokEnrichment(html, generic);
@@ -1953,7 +1956,7 @@ async function enrichManualRow(row = {}) {
     const isMapsPage = Boolean(resolvedManualUrlDetails);
     const needsOgCenter = isMapsPage
       && (resolvedManualUrlDetails.latitude == null || resolvedManualUrlDetails.longitude == null);
-    const ogCenter = needsOgCenter ? extractStaticMapCenter(metadata.image) : null;
+    const ogCenter = needsOgCenter ? (metadata.static_map_center || null) : null;
     const host = (() => {
       try {
         return toHostLabel(new URL(finalUrl).hostname);
