@@ -28,7 +28,7 @@ async function api(path, options = {}) {
   return contentType.includes("application/json") ? res.json() : null;
 }
 
-const state = { itemId: 0, pending: null, forceTarget: 0, lastUrl: "" };
+const state = { itemId: 0, pending: null, forceTarget: 0, lastUrl: "", busy: false };
 const REASON_LABEL = { place_id: "place_id ตรง", cid: "CID ตรง", title: "ชื่อคล้าย", near: "ใกล้กัน" };
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function setBanner(text, kind = "") {
@@ -104,26 +104,38 @@ function handleImportResult(r, itemId) {
 }
 
 async function collect(body) {
-  setBanner("กำลังดึงข้อมูล...", "loading");
+  if (state.busy) return;
+  state.busy = true;
   try {
-    const r = await api("/api/quick/collect", { method: "POST", body: JSON.stringify({ ...body, item_id: state.itemId || 0 }) });
-    if (!r) return;
-    state.pending = { batch_uid: r.batch_uid, raw_item_id: r.raw_item_id };
-    if (state.itemId) { handleImportResult(r, state.itemId); return; }
-    renderCandidates(r);
-    setBanner("ตรวจรายการซ้ำก่อนสร้าง", "");
-  } catch (e) { setBanner(e.message, "error"); }
+    setBanner("กำลังดึงข้อมูล...", "loading");
+    try {
+      const r = await api("/api/quick/collect", { method: "POST", body: JSON.stringify({ ...body, item_id: state.itemId || 0 }) });
+      if (!r) return;
+      state.pending = { batch_uid: r.batch_uid, raw_item_id: r.raw_item_id };
+      if (state.itemId) { handleImportResult(r, state.itemId); return; }
+      renderCandidates(r);
+      setBanner("ตรวจรายการซ้ำก่อนสร้าง", "");
+    } catch (e) { setBanner(e.message, "error"); }
+  } finally {
+    state.busy = false;
+  }
 }
 
 async function decide(decision, itemId = 0, allowConflict = false) {
-  const p = state.pending; if (!p) return;
-  setBanner("กำลังบันทึก...", "loading");
+  if (state.busy) return;
+  state.busy = true;
   try {
-    const r = await api("/api/quick/decide", { method: "POST", body: JSON.stringify({
-      batch_uid: p.batch_uid, raw_item_id: p.raw_item_id, decision, item_id: itemId, allow_conflict: allowConflict,
-    }) });
-    if (r) handleImportResult(r, itemId);
-  } catch (e) { setBanner(e.message, "error"); }
+    const p = state.pending; if (!p) return;
+    setBanner("กำลังบันทึก...", "loading");
+    try {
+      const r = await api("/api/quick/decide", { method: "POST", body: JSON.stringify({
+        batch_uid: p.batch_uid, raw_item_id: p.raw_item_id, decision, item_id: itemId, allow_conflict: allowConflict,
+      }) });
+      if (r) handleImportResult(r, itemId);
+    } catch (e) { setBanner(e.message, "error"); }
+  } finally {
+    state.busy = false;
+  }
 }
 
 function onPreviewClick(ev) {

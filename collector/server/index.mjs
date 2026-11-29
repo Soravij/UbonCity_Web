@@ -14469,11 +14469,20 @@ app.post("/api/quick/collect", requireRole("admin"), workflowRateLimit, async (r
       db.exec("BEGIN IMMEDIATE");
       let result;
       try {
+        const claim = db.prepare(
+          "UPDATE source_raw_items SET status='quick_imported' WHERE id=? AND batch_uid=? AND status='raw'"
+        ).run(rawItemId, batchUid);
+        if (claim.changes !== 1) {
+          db.exec("ROLLBACK");
+          res.status(409).json({ error: "raw นี้ถูกใช้ไปแล้ว" });
+          return;
+        }
         result = importCollectedRawItem(rawItem, "manual", "merge", targetItemId, actorEmail(req), {});
-        db.exec("COMMIT");
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
+        if (["new", "merge", "duplicate"].includes(result?.mode)) db.exec("COMMIT");
+        else db.exec("ROLLBACK");
+      } catch (err) {
+        try { db.exec("ROLLBACK"); } catch {}
+        throw err;
       }
       res.json({ ...base, ...quickImportSummary(result) });
       return;
@@ -14504,14 +14513,23 @@ app.post("/api/quick/decide", requireRole("admin"), workflowRateLimit, (req, res
     db.exec("BEGIN IMMEDIATE");
     let result;
     try {
+      const claim = db.prepare(
+        "UPDATE source_raw_items SET status='quick_imported' WHERE id=? AND batch_uid=? AND status='raw'"
+      ).run(rawItemId, batchUid);
+      if (claim.changes !== 1) {
+        db.exec("ROLLBACK");
+        res.status(409).json({ error: "raw นี้ถูกใช้ไปแล้ว" });
+        return;
+      }
       result = importCollectedRawItem(
         rawItem, "manual", decision, decision === "merge" ? itemId : 0, actorEmail(req),
         { allowPlaceIdConflict: req.body?.allow_conflict === true }
       );
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
+      if (["new", "merge", "duplicate"].includes(result?.mode)) db.exec("COMMIT");
+      else db.exec("ROLLBACK");
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch {}
+      throw err;
     }
     res.json({ ok: true, batch_uid: batchUid, raw_item_id: rawItemId, ...quickImportSummary(result) });
   } catch (err) {
