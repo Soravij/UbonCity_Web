@@ -1,4 +1,6 @@
 import { initAuthBox } from "./auth-box.js";
+import { getPreparationQueueItems, sortRawItems, rawItemMatchesSearch } from "./raw-queue.js";
+import { reportUnknownWorkflowState } from "./workflow-state-catalog.js";
 
 function qs(id) {
   return document.getElementById(id);
@@ -28,7 +30,7 @@ async function api(path, options = {}) {
   return contentType.includes("application/json") ? res.json() : null;
 }
 
-const state = { itemId: 0, pending: null, forceTarget: 0, lastUrl: "", busy: false };
+const state = { itemId: 0, pending: null, forceTarget: 0, lastUrl: "", busy: false, workflowStates: null, workflowStateLogKeys: new Set(), prepItems: [], searchTimer: 0 };
 const REASON_LABEL = { place_id: "place_id ตรง", cid: "CID ตรง", title: "ชื่อคล้าย", near: "ใกล้กัน" };
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function prettyUrl(u) { try { return decodeURI(String(u || "")); } catch { return String(u || ""); } }
@@ -49,11 +51,47 @@ function setCurrentItem(id, title) {
   history.replaceState(null, "", `?item_id=${id}`);
 }
 function resetItem() {
-  state.itemId = 0; state.pending = null; state.forceTarget = 0;
+  state.itemId = 0; state.pending = null; state.forceTarget = 0; state.prepItems = [];
   qs("qa-item-section").classList.add("hidden");
   qs("qa-start-section").classList.remove("hidden");
   qs("qa-preview").innerHTML = ""; qs("qa-attach-preview").innerHTML = ""; qs("qa-attached-list").innerHTML = "";
   history.replaceState(null, "", "/quick-add.html");
+}
+
+function isUnknownWorkflow(item) {
+  return reportUnknownWorkflowState(item, state.workflowStates, state.workflowStateLogKeys, "quick-add");
+}
+
+async function loadPrepItems() {
+  const list = qs("qa-existing-list");
+  list.innerHTML = `<p class="muted">กำลังโหลด...</p>`;
+  try {
+    if (!state.workflowStates) state.workflowStates = await api("/api/workflow-states").catch(() => null);
+    const items = await api("/api/items");
+    state.prepItems = sortRawItems(getPreparationQueueItems(items || [], { isUnknown: isUnknownWorkflow }), "interestingness");
+    renderPrepItems();
+  } catch (e) {
+    list.innerHTML = `<p class="muted">${esc(e.message)}</p>`;
+  }
+}
+
+function renderPrepItems() {
+  const q = qs("qa-search").value;
+  const rows = state.prepItems.filter((it) => rawItemMatchesSearch(it, q));
+  const shown = rows.slice(0, 30);
+  qs("qa-existing-list").innerHTML = shown.length ? shown.map((it) => `
+    <div class="bulk-merge-card">
+      <div class="bulk-merge-title">#${Number(it.id)} ${esc(it.title || "")}</div>
+      <div class="bulk-merge-preview">
+        <span>${esc(it.category || "-")}</span>
+        ${it.interestingness?.label ? `<span>${esc(it.interestingness.label)}</span>` : ""}
+      </div>
+      <div class="toolbar" style="margin-top:8px">
+        <button type="button" data-open-id="${Number(it.id)}" data-open-title="${esc(it.title || "")}">เติมลิงก์</button>
+        <button type="button" class="utility-action" data-clean-id="${Number(it.id)}">เปิดหน้า clean</button>
+      </div>
+    </div>`).join("") + (rows.length > shown.length ? `<p class="muted">แสดง ${shown.length} จาก ${rows.length} — พิมพ์ค้นหาเพื่อกรอง</p>` : "")
+    : `<p class="muted">ไม่พบรายการ</p>`;
 }
 function appendAttached(label, url) {
   const div = document.createElement("div");
@@ -220,6 +258,22 @@ function wire() {
       (err) => setBanner(`หาตำแหน่งไม่ได้: ${err.message}`, "error"),
       { enableHighAccuracy: true, timeout: 15000 }
     );
+  });
+  qs("qa-existing").addEventListener("toggle", () => {
+    if (qs("qa-existing").open && !state.prepItems.length) loadPrepItems();
+  });
+  qs("qa-search").addEventListener("input", () => {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(renderPrepItems, 250);
+  });
+  qs("qa-existing-list").addEventListener("click", (ev) => {
+    const t = ev.target.closest("button"); if (!t) return;
+    if (t.dataset.openId) {
+      setCurrentItem(Number(t.dataset.openId), t.dataset.openTitle || "");
+      setBanner(`เปิด item #${t.dataset.openId}`, "success");
+      return;
+    }
+    if (t.dataset.cleanId) location.href = `/clean-item.html?id=${t.dataset.cleanId}`;
   });
 }
 
