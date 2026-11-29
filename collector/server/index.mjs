@@ -14466,7 +14466,15 @@ app.post("/api/quick/collect", requireRole("admin"), workflowRateLimit, async (r
 
     if (targetItemId) {
       const rawItem = hydrateRawSourceItems(batchUid, [rawItemId])[0];
-      const result = importCollectedRawItem(rawItem, "manual", "merge", targetItemId, actorEmail(req), {});
+      db.exec("BEGIN IMMEDIATE");
+      let result;
+      try {
+        result = importCollectedRawItem(rawItem, "manual", "merge", targetItemId, actorEmail(req), {});
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
       res.json({ ...base, ...quickImportSummary(result) });
       return;
     }
@@ -14493,10 +14501,18 @@ app.post("/api/quick/decide", requireRole("admin"), workflowRateLimit, (req, res
     if (decision === "merge" && !itemId) { res.status(400).json({ error: "ต้องระบุ item_id" }); return; }
     const rawItem = hydrateRawSourceItems(batchUid, [rawItemId])[0];
     if (!rawItem) { res.status(404).json({ error: "ไม่พบ raw" }); return; }
-    const result = importCollectedRawItem(
-      rawItem, "manual", decision, decision === "merge" ? itemId : 0, actorEmail(req),
-      { allowPlaceIdConflict: req.body?.allow_conflict === true }
-    );
+    db.exec("BEGIN IMMEDIATE");
+    let result;
+    try {
+      result = importCollectedRawItem(
+        rawItem, "manual", decision, decision === "merge" ? itemId : 0, actorEmail(req),
+        { allowPlaceIdConflict: req.body?.allow_conflict === true }
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
     res.json({ ok: true, batch_uid: batchUid, raw_item_id: rawItemId, ...quickImportSummary(result) });
   } catch (err) {
     res.status(500).json({ error: String(err?.message || "quick decide failed") });
