@@ -2713,12 +2713,14 @@ th {
 
 .bulk-merge-title {
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .bulk-merge-meta {
   margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .bulk-merge-preview {

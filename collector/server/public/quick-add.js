@@ -31,6 +31,7 @@ async function api(path, options = {}) {
 const state = { itemId: 0, pending: null, forceTarget: 0, lastUrl: "", busy: false };
 const REASON_LABEL = { place_id: "place_id ตรง", cid: "CID ตรง", title: "ชื่อคล้าย", near: "ใกล้กัน" };
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function prettyUrl(u) { try { return decodeURI(String(u || "")); } catch { return String(u || ""); } }
 function setBanner(text, kind = "") {
   const el = qs("qa-status"); if (!el) return;
   el.textContent = text || "";
@@ -44,7 +45,7 @@ function setCurrentItem(id, title) {
   qs("qa-start-section").classList.add("hidden");
   qs("qa-item-section").classList.remove("hidden");
   qs("qa-item-title").textContent = `#${id} ${title || ""}`;
-  qs("qa-open-clean").href = `/clean-item.html?id=${id}`;
+  qs("qa-open-clean").dataset.href = `/clean-item.html?id=${id}`;
   history.replaceState(null, "", `?item_id=${id}`);
 }
 function resetItem() {
@@ -57,7 +58,7 @@ function resetItem() {
 function appendAttached(label, url) {
   const div = document.createElement("div");
   div.className = "bulk-merge-card";
-  div.innerHTML = `<div class="bulk-merge-title">${esc(label)}</div><div class="bulk-merge-meta">${esc(url)}</div>`;
+  div.innerHTML = `<div class="bulk-merge-title">${esc(label)}</div><div class="bulk-merge-meta">${esc(prettyUrl(url))}</div>`;
   qs("qa-attached-list").prepend(div);
 }
 
@@ -69,16 +70,16 @@ function renderCandidates(data) {
     <div class="bulk-merge-card">
       <div class="bulk-merge-title">#${c.id} ${esc(c.title)}</div>
       <div class="bulk-merge-preview">${c.reasons.map((r) => `<span>${esc(REASON_LABEL[r] || r)}</span>`).join("")}${c.distance_m != null ? `<span>${c.distance_m} ม.</span>` : ""}</div>
-      <div class="toolbar"><button type="button" data-merge-id="${c.id}">ใช้ item นี้</button></div>
+      <div class="toolbar" style="margin-top:8px"><button type="button" data-merge-id="${c.id}">ใช้ item นี้</button></div>
     </div>`).join("");
   qs("qa-preview").innerHTML = `
     <div class="bulk-merge-card">
       <div class="bulk-merge-title">${esc(p.title || "(ไม่มีชื่อ)")}</div>
       <div class="bulk-merge-meta">${esc(coords)}${p.google_place_id ? " · มี place_id" : ""}</div>
-      <div class="bulk-merge-meta">${esc(p.source_url || "")}</div>
+      <div class="bulk-merge-meta">${esc(prettyUrl(p.source_url || ""))}</div>
     </div>
     ${cands ? `<p class="muted">อาจซ้ำกับรายการเดิม</p><div class="bulk-merge-list">${cands}</div>` : `<p class="muted">ไม่พบรายการเดิมที่คล้ายกัน</p>`}
-    <div class="toolbar"><button type="button" class="primary" id="btn-qa-new">สร้าง item ใหม่</button></div>`;
+    <div class="toolbar" style="margin-top:8px"><button type="button" class="primary" id="btn-qa-new">สร้าง item ใหม่</button></div>`;
 }
 
 function handleImportResult(r, itemId) {
@@ -97,7 +98,7 @@ function handleImportResult(r, itemId) {
     const why = r.mode === "location_conflict" ? `ห่างจาก item ${r.distance_m} ม.` : "place_id/CID ไม่ตรงกับ item";
     setBanner(`ยังไม่รวม: ${why}`, "error");
     state.forceTarget = Number(itemId || 0);
-    if (box) box.innerHTML = `<div class="toolbar"><button type="button" class="fail" data-force="1">รวมแม้ไม่ตรง</button></div>`;
+    if (box) box.innerHTML = `<div class="toolbar" style="margin-top:8px"><button type="button" class="fail" data-force="1">รวมแม้ไม่ตรง</button></div>`;
     return;
   }
   setBanner(`ไม่สำเร็จ: ${r.mode}${r.fetch_error ? ` — ${r.fetch_error}` : ""}`, "error");
@@ -111,6 +112,7 @@ async function collect(body) {
     try {
       const r = await api("/api/quick/collect", { method: "POST", body: JSON.stringify({ ...body, item_id: state.itemId || 0 }) });
       if (!r) return;
+      if (r.preview?.source_url) state.lastUrl = r.preview.source_url;
       state.pending = { batch_uid: r.batch_uid, raw_item_id: r.raw_item_id };
       if (state.itemId) { handleImportResult(r, state.itemId); return; }
       renderCandidates(r);
@@ -170,6 +172,55 @@ function wire() {
   qs("btn-qa-reset").addEventListener("click", resetItem);
   qs("qa-preview").addEventListener("click", onPreviewClick);
   qs("qa-attach-preview").addEventListener("click", onPreviewClick);
+  qs("qa-open-clean").addEventListener("click", () => {
+    const h = qs("qa-open-clean").dataset.href;
+    if (h) location.href = h;
+  });
+  const fillCoord = (lat, lng) => {
+    qs("qa-m-lat").value = String(lat);
+    qs("qa-m-lng").value = String(lng);
+    setBanner(`ได้พิกัด ${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`, "success");
+  };
+  function extractLatLngFromUrl(text) {
+    let decoded = text;
+    try { decoded = decodeURIComponent(text); } catch { /* keep raw */ }
+    const m = decoded.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+      || decoded.match(/[?&](?:q|query|ll|center|destination)=(?:loc:)?(-?\d+(?:\.\d+)?)\s*,\s*\+?(-?\d+(?:\.\d+)?)/)
+      || decoded.match(/\/(?:maps\/)?search\/(-?\d+(?:\.\d+)?),\s*\+?(-?\d+(?:\.\d+)?)/)
+      || decoded.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (!m) return null;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    return (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) ? { lat, lng } : null;
+  }
+  qs("btn-qa-coord-resolve").addEventListener("click", async () => {
+    const v = qs("qa-m-coord-src").value.trim();
+    if (!v) { setBanner("วางลิงก์หรือพิกัดก่อน", "error"); return; }
+    const m = v.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (m) { fillCoord(m[1], m[2]); return; }
+    setBanner("กำลังแปลงลิงก์...", "loading");
+    try {
+      const kind = /^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(v) ? "short_link" : "plus_code_short";
+      const r = await api("/api/geo/resolve-coordinate", { method: "POST", body: JSON.stringify({ kind, text: v }) });
+      let pair = null;
+      if (r && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng))) {
+        pair = { lat: Number(r.lat), lng: Number(r.lng) };
+      } else if (r && r.url) {
+        pair = extractLatLngFromUrl(r.url);
+      }
+      if (!pair) { setBanner("แปลงลิงก์ไม่ได้", "error"); return; }
+      fillCoord(pair.lat, pair.lng);
+    } catch (e) { setBanner(e.message, "error"); }
+  });
+  qs("btn-qa-gps").addEventListener("click", () => {
+    if (!navigator.geolocation) { setBanner("เครื่องนี้ไม่รองรับ GPS", "error"); return; }
+    setBanner("กำลังหาตำแหน่ง...", "loading");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => fillCoord(pos.coords.latitude, pos.coords.longitude),
+      (err) => setBanner(`หาตำแหน่งไม่ได้: ${err.message}`, "error"),
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  });
 }
 
 (async () => {

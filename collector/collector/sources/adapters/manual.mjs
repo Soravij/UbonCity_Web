@@ -1997,9 +1997,9 @@ async function enrichManualRow(row = {}) {
     const isGoogleMapsPlaceUrl = isRecognizedGoogleMapsUrl(finalUrl) || isRecognizedGoogleMapsUrl(sourceUrl);
     const reliableMetadataTitle = isGoogleMapsPlaceUrl && isGenericGoogleMapsFetchedTitle(metadata.title) ? "" : metadata.title;
     const googleMapsFallbackTitle = firstNonEmpty(resolvedManualUrlDetails?.title, buildFallbackTitle(finalUrl));
-    const title = isGoogleMapsPlaceUrl
+    const title = placeLookup?.name || (isGoogleMapsPlaceUrl
       ? firstNonEmpty(safeRowTitle, reliableMetadataTitle, googleMapsFallbackTitle)
-      : firstNonEmpty(reliableMetadataTitle, safeRowTitle, buildFallbackTitle(finalUrl));
+      : firstNonEmpty(reliableMetadataTitle, safeRowTitle, buildFallbackTitle(finalUrl)));
     const imageUrl = firstNonEmpty(row.image, row.image_url, metadata.image, mediaUrls[0]);
     const canonicalUrl = firstNonEmpty(metadata.canonical, finalUrl);
     const resolvedCategory = firstNonEmpty(preferredCategory, metadata.category, rowCategory, "attractions");

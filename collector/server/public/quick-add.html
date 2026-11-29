@@ -28,7 +28,7 @@
   <h2 class="section-title">เริ่ม item</h2>
   <label>ลิงก์ Google Maps หรือลิงก์อื่น</label>
   <input id="qa-url" inputmode="url" placeholder="วางลิงก์ที่นี่" />
-  <div class="toolbar"><button type="button" class="primary" id="btn-qa-collect">ดึงข้อมูล</button></div>
+  <div class="toolbar" style="margin-top:8px"><button type="button" class="primary" id="btn-qa-collect">ดึงข้อมูล</button></div>
   <details class="raw-json-toggle">
     <summary>กรอกเอง</summary>
     <div class="grid">
@@ -41,9 +41,17 @@
         </select></div>
       <div><label>ละติจูด</label><input id="qa-m-lat" inputmode="decimal" /></div>
       <div><label>ลองจิจูด</label><input id="qa-m-lng" inputmode="decimal" /></div>
+      <div style="grid-column: 1 / -1;">
+        <label>หรือวางลิงก์หมุด / พิกัด "lat,lng"</label>
+        <input id="qa-m-coord-src" inputmode="url" placeholder="ลิงก์ Share จาก Maps หรือ 15.28,104.88" />
+        <div class="toolbar" style="margin-top:8px">
+          <button type="button" class="utility-action" id="btn-qa-coord-resolve">แปลงเป็นพิกัด</button>
+          <button type="button" class="utility-action" id="btn-qa-gps">ใช้ตำแหน่งปัจจุบัน</button>
+        </div>
+      </div>
       <div style="grid-column: 1 / -1;"><label>คำอธิบาย</label><textarea id="qa-m-desc"></textarea></div>
     </div>
-    <div class="toolbar"><button type="button" class="primary" id="btn-qa-manual">สร้างจากข้อมูลที่กรอก</button></div>
+    <div class="toolbar" style="margin-top:8px"><button type="button" class="primary" id="btn-qa-manual">สร้างจากข้อมูลที่กรอก</button></div>
   </details>
   <div id="qa-preview"></div>
 </section>
@@ -51,9 +59,9 @@
   <h2 class="section-title" id="qa-item-title"></h2>
   <label>เติมลิงก์เข้า item นี้</label>
   <input id="qa-attach-url" inputmode="url" placeholder="วางลิงก์จาก Google / Facebook / เว็บ" />
-  <div class="toolbar">
+  <div class="toolbar" style="margin-top:8px">
     <button type="button" class="primary" id="btn-qa-attach">เพิ่มลิงก์</button>
-    <a class="utility-action" id="qa-open-clean" href="#">เปิดหน้า clean</a>
+    <button type="button" class="utility-action" id="qa-open-clean">เปิดหน้า clean</button>
     <button type="button" class="utility-action" id="btn-qa-reset">เริ่ม item ใหม่</button>
   </div>
   <div id="qa-attach-preview"></div>
