@@ -4,7 +4,7 @@ import path from "node:path";
 import { dedupeMediaUrls, normalizeMediaUrl } from "../media.mjs";
 import { normalizeRawItem } from "../normalize.mjs";
 import { resolvePaths } from "../../../config/paths.mjs";
-import { resolveMapsShortLink } from "./google-maps.mjs";
+import { resolveMapsShortLink, lookupPlaceByTextNear } from "./google-maps.mjs";
 
 const GOOGLE_REDIRECT_HOST_RE = /^(?:www\.)?google\.[a-z.]+$/i;
 export function unwrapGoogleRedirectUrl(value) {
@@ -1957,6 +1957,11 @@ async function enrichManualRow(row = {}) {
     const needsOgCenter = isMapsPage
       && (resolvedManualUrlDetails.latitude == null || resolvedManualUrlDetails.longitude == null);
     const ogCenter = needsOgCenter ? (metadata.static_map_center || null) : null;
+    let isMobileShareLink = false;
+    try { isMobileShareLink = new URL(sourceUrl).hostname.toLowerCase() === "maps.app.goo.gl"; } catch {}
+    const placeLookup = isMobileShareLink && needsOgCenter && resolvedManualUrlDetails?.title
+      ? await lookupPlaceByTextNear(resolvedManualUrlDetails.title, ogCenter, null)
+      : null;
     const host = (() => {
       try {
         return toHostLabel(new URL(finalUrl).hostname);
@@ -2016,8 +2021,9 @@ async function enrichManualRow(row = {}) {
         tags,
         source_ref: firstNonEmpty(row.source_ref, canonicalUrl, finalUrl),
         map_url: toText(resolvedManualUrlDetails?.mapUrl),
-        latitude: (resolvedManualUrlDetails?.latitude ?? metadata.latitude) ?? ogCenter?.lat ?? null,
-        longitude: (resolvedManualUrlDetails?.longitude ?? metadata.longitude) ?? ogCenter?.lng ?? null,
+        google_place_id: placeLookup?.place_id || "",
+        latitude: (resolvedManualUrlDetails?.latitude ?? metadata.latitude) ?? placeLookup?.lat ?? ogCenter?.lat ?? null,
+        longitude: (resolvedManualUrlDetails?.longitude ?? metadata.longitude) ?? placeLookup?.lng ?? ogCenter?.lng ?? null,
         rating: metadata.rating,
         user_rating_count: metadata.reviewCount,
         review_count: metadata.reviewCount,
@@ -2034,6 +2040,7 @@ async function enrichManualRow(row = {}) {
           fetched_url: finalUrl,
           fetched_content_type: toText(fetchResult?.contentType),
           metadata_fetch_error: fetchError || null,
+          places_lookup: placeLookup,
           extracted_metadata: {
             title: toText(metadata.title),
             description: toText(metadata.description),

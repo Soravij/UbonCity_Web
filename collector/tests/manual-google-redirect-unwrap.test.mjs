@@ -7,6 +7,7 @@ import {
   extractStaticMapCenter,
   cleanGoogleMapsPlaceTitle,
 } from "../collector/sources/adapters/manual.mjs";
+import { lookupPlaceByTextNear } from "../collector/sources/adapters/google-maps.mjs";
 
 test("unwraps a Google /url redirect with a q param", () => {
   const input =
@@ -90,4 +91,19 @@ test("cleanGoogleMapsPlaceTitle leaves a normal title unchanged", () => {
 test("cleanGoogleMapsPlaceTitle leaves a plus-code-free title unchanged", () => {
   const input = "Chamrus Home Cafe";
   assert.equal(cleanGoogleMapsPlaceTitle(input), input);
+});
+
+test("lookupPlaceByTextNear returns null when no API key is available", async () => {
+  const previousKey = process.env.GOOGLE_MAPS_API_KEY;
+  delete process.env.GOOGLE_MAPS_API_KEY;
+  try {
+    assert.equal(await lookupPlaceByTextNear("x", null, ""), null);
+  } finally {
+    if (previousKey === undefined) delete process.env.GOOGLE_MAPS_API_KEY;
+    else process.env.GOOGLE_MAPS_API_KEY = previousKey;
+  }
+});
+
+test("lookupPlaceByTextNear returns null when textQuery is empty", async () => {
+  assert.equal(await lookupPlaceByTextNear("", null, "dummy"), null);
 });
