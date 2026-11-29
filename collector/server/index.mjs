@@ -103,6 +103,7 @@ import {
 import { buildReviewIngestContentPayload } from "./review-ingest-mapping.mjs";
 import { createGooglePhotoStore } from "./google-photo-store.mjs";
 import { findLiveItemByGooglePlaceId } from "./import-dedupe.mjs";
+import { rankQuickCandidates } from "./quick-dedupe.mjs";
 import { pruneGooglePhotoEvidence } from "./evidence-media-prune.mjs";
 
 const ARTICLE_AGENT_KEY = "article_agent";
@@ -14382,6 +14383,123 @@ app.post("/api/source-raw-items/import", requireRole("admin"), workflowRateLimit
     }
   } catch (err) {
     res.status(400).json({ error: String(err?.message || "import failed").trim() || "import failed" });
+  }
+});
+
+function listQuickCandidateRows() {
+  return db.prepare(`
+    SELECT i.id, i.title, i.latitude, i.longitude, i.google_place_id, i.map_url, w.production_state
+    FROM content_items i
+    LEFT JOIN content_workflow_models w ON w.content_item_id=i.id
+    WHERE i.is_deleted=0
+  `).all();
+}
+
+function quickImportSummary(result = {}) {
+  return {
+    mode: result.mode,
+    item: result.item ? { id: result.item.id, title: result.item.title } : null,
+    distance_m: result.distance_m ?? null,
+    fetch_error: result.fetch_error || null,
+  };
+}
+
+app.post("/api/quick/collect", requireRole("admin"), workflowRateLimit, async (req, res) => {
+  try {
+    const url = String(req.body?.url || "").trim();
+    const manual = req.body?.manual && typeof req.body.manual === "object" ? req.body.manual : null;
+    const targetItemId = Number(req.body?.item_id || 0);
+    let payload;
+    if (url) {
+      payload = [{ source_url: url }];
+    } else if (manual) {
+      const title = String(manual.title || "").trim();
+      const latitude = Number(manual.latitude);
+      const longitude = Number(manual.longitude);
+      if (!title) { res.status(400).json({ error: "กรุณากรอกชื่อสถานที่" }); return; }
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+        res.status(400).json({ error: "พิกัดไม่ถูกต้อง" }); return;
+      }
+      const description = String(manual.description || "").trim();
+      payload = [{
+        type: "place", lang: "th", title,
+        category: String(manual.category || "attractions").trim() || "attractions",
+        latitude, longitude, description, description_raw: description, source_name: "manual",
+      }];
+    } else {
+      res.status(400).json({ error: "ต้องมี url หรือ manual" }); return;
+    }
+
+    const batchUid = repo.startSourceIngestion("manual", "quick-add", "collecting", "Quick collect started");
+    let collected;
+    try {
+      collected = await collectRawFromAdapter("manual", payload);
+    } catch (err) {
+      repo.finishSourceIngestion(batchUid, "failed", 0, String(err?.message || "collect failed").slice(0, 400));
+      throw err;
+    }
+    const item = Array.isArray(collected) ? collected[0] : null;
+    if (!item) {
+      repo.finishSourceIngestion(batchUid, "failed", 0, "no item");
+      res.status(400).json({ error: "ดึงข้อมูลจากลิงก์ไม่ได้" }); return;
+    }
+    const rawItemId = repo.addRawSourceItem(batchUid, item);
+    if (Array.isArray(item.media)) {
+      for (const media of item.media) {
+        if (isJunkMediaUrl(media?.media_url)) continue;
+        repo.addRawSourceMedia(rawItemId, media);
+      }
+    }
+    repo.finishSourceIngestion(batchUid, "collected", 1, "Quick collected 1");
+
+    const n = item.normalized_json || {};
+    const base = {
+      ok: true, batch_uid: batchUid, raw_item_id: rawItemId,
+      preview: {
+        title: n.title || item.title_raw || "",
+        latitude: n.latitude ?? null, longitude: n.longitude ?? null,
+        google_place_id: n.google_place_id || "",
+        source_url: n.source_url || item.source_url || "",
+        map_url: n.map_url || "",
+      },
+    };
+
+    if (targetItemId) {
+      const rawItem = hydrateRawSourceItems(batchUid, [rawItemId])[0];
+      const result = importCollectedRawItem(rawItem, "manual", "merge", targetItemId, actorEmail(req), {});
+      res.json({ ...base, ...quickImportSummary(result) });
+      return;
+    }
+    res.json({
+      ...base,
+      candidates: rankQuickCandidates(listQuickCandidateRows(), base.preview, {
+        cidFromUrl: cidFromGoogleMapsUrl, distanceMeters: mergeDistanceMeters,
+      }),
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || "quick collect failed") });
+  }
+});
+
+app.post("/api/quick/decide", requireRole("admin"), workflowRateLimit, (req, res) => {
+  try {
+    const batchUid = String(req.body?.batch_uid || "").trim();
+    const rawItemId = Number(req.body?.raw_item_id || 0);
+    const decision = String(req.body?.decision || "").trim();
+    const itemId = Number(req.body?.item_id || 0);
+    if (!batchUid || !rawItemId || !["new", "merge"].includes(decision)) {
+      res.status(400).json({ error: "ข้อมูลไม่ครบ" }); return;
+    }
+    if (decision === "merge" && !itemId) { res.status(400).json({ error: "ต้องระบุ item_id" }); return; }
+    const rawItem = hydrateRawSourceItems(batchUid, [rawItemId])[0];
+    if (!rawItem) { res.status(404).json({ error: "ไม่พบ raw" }); return; }
+    const result = importCollectedRawItem(
+      rawItem, "manual", decision, decision === "merge" ? itemId : 0, actorEmail(req),
+      { allowPlaceIdConflict: req.body?.allow_conflict === true }
+    );
+    res.json({ ok: true, batch_uid: batchUid, raw_item_id: rawItemId, ...quickImportSummary(result) });
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || "quick decide failed") });
   }
 });
 
