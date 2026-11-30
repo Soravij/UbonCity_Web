@@ -47,7 +47,7 @@ function setCurrentItem(id, title) {
   qs("qa-start-section").classList.add("hidden");
   qs("qa-item-section").classList.remove("hidden");
   qs("qa-item-title").textContent = `#${id} ${title || ""}`;
-  qs("qa-open-clean").dataset.href = `/clean-item.html?id=${id}`;
+  qs("qa-open-clean").dataset.href = `/quick-clean.html?id=${id}`;
   history.replaceState(null, "", `?item_id=${id}`);
 }
 function resetItem() {
@@ -273,7 +273,7 @@ function wire() {
       setBanner(`เปิด item #${t.dataset.openId}`, "success");
       return;
     }
-    if (t.dataset.cleanId) location.href = `/clean-item.html?id=${t.dataset.cleanId}`;
+    if (t.dataset.cleanId) location.href = `/quick-clean.html?id=${t.dataset.cleanId}`;
   });
 }
 
