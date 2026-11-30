@@ -154,11 +154,15 @@ function renderEvidence() {
     const on = Boolean(ctx);
     const val = compactText(evidenceValue(e));
     const body = val.length > 120
-      ? `<details style="margin-top:4px"><summary style="overflow-wrap:anywhere;white-space:normal">${esc(val.slice(0, 120))}…</summary><div class="bulk-merge-meta">${esc(val)}</div></details>`
+      ? `<details style="margin-top:4px"><summary class="bulk-merge-meta" style="overflow-wrap:anywhere;white-space:normal">${esc(val.slice(0, 120))}…</summary><div class="bulk-merge-meta">${esc(val)}</div></details>`
       : `<div class="bulk-merge-meta" style="margin-top:4px">${esc(val || "-")}</div>`;
-    return `<div class="bulk-merge-card" data-ev-card="${Number(e.id)}" data-ctx-id="${on ? Number(ctx.id) : ""}" role="button"
-      style="padding:8px 10px;min-width:0;overflow-wrap:anywhere;cursor:pointer;${on ? "border-color:var(--accent);border-width:2px;" : ""}${mine ? "" : "opacity:.6;"}">
-      <div class="bulk-merge-preview" style="margin-top:0"><span>${on ? "✓ " : ""}${esc(BLOCK_TYPE_LABEL[e.block_type] || e.block_type || "-")}</span><span>${esc(e.source_type || "-")}</span></div>
+    return `<div class="bulk-merge-card" data-ev-card="${Number(e.id)}" data-ctx-id="${on ? Number(ctx.id) : ""}"
+      style="padding:8px 10px;min-width:0;overflow-wrap:anywhere;${on ? "border-color:var(--accent);border-width:2px;" : ""}${mine ? "" : "opacity:.6;"}">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+        <div class="bulk-merge-preview" style="margin-top:0"><span>${esc(BLOCK_TYPE_LABEL[e.block_type] || e.block_type || "-")}</span><span>${esc(e.source_type || "-")}</span></div>
+        <button type="button" class="${on ? "primary" : "utility-action"}" data-ev-toggle="1" ${mine ? "" : "disabled"}
+          style="flex:none;padding:4px 10px;font-size:12px">${on ? "✓ เลือกแล้ว" : "เลือก"}</button>
+      </div>
       ${body}
     </div>`;
   }).join("") : `<p class="muted">ยังไม่มีข้อมูลอ้างอิง</p>`;
@@ -263,8 +267,8 @@ function wire() {
   });
 
   qs("qc-evidence").addEventListener("click", (ev) => {
-    if (ev.target.closest("summary, details")) return;
-    const card = ev.target.closest("[data-ev-card]"); if (!card) return;
+    const btn = ev.target.closest("button[data-ev-toggle]"); if (!btn || btn.disabled) return;
+    const card = btn.closest("[data-ev-card]"); if (!card) return;
     if (!isMine()) { setBanner("ต้องรับงานก่อน", "error"); return; }
     const ctxId = Number(card.dataset.ctxId || 0);
     if (ctxId) {
