@@ -152,11 +152,31 @@ function renderEvidence() {
   }).join("") : `<p class="muted">ยังไม่มีข้อมูลอ้างอิง</p>`;
 }
 
+function toDisplayList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+function hasApprovedContextForAgent() {
+  return (Array.isArray(state.contexts) ? state.contexts : []).some((row) => {
+    if (String(row?.status || "") !== "active") return false;
+    const text = String(row?.selected_text || "").trim();
+    const list = toDisplayList(row?.selected_list_json || row?.selected_list);
+    return Boolean(text) || row?.selected_numeric != null || list.length > 0;
+  });
+}
 function blockers() {
   const it = state.item || {};
   const out = [];
   if (!String(it.title || "").trim()) out.push("ต้องมีชื่อเรื่อง");
-  if (!state.contexts.some((c) => c.status === "active")) out.push("ต้องเลือกข้อมูลส่งให้ Agent อย่างน้อย 1 รายการ");
+  if (!hasApprovedContextForAgent()) out.push("ต้องเลือกข้อมูลส่งให้ Agent อย่างน้อย 1 รายการ");
   const hasRef = Boolean(String(it.source_url || "").trim() || String(it.map_url || "").trim()
     || String(it.google_place_id || "").trim() || (it.latitude != null && it.longitude != null));
   if (!hasRef) out.push("ต้องมีลิงก์ แผนที่ หรือพิกัดอย่างน้อย 1 อย่าง");
