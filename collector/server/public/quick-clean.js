@@ -46,6 +46,11 @@ function setBanner(text, kind = "") {
   const el = qs("qc-status"); if (!el) return;
   el.textContent = text || "";
   el.className = `result-banner${kind ? ` is-${kind}` : ""}${text ? "" : " hidden"}`;
+  const runEl = qs("qc-run-status");
+  if (runEl) {
+    runEl.textContent = text || "";
+    runEl.className = `result-banner${kind ? ` is-${kind}` : ""}${text ? "" : " hidden"}`;
+  }
 }
 
 const itemId = Number(new URLSearchParams(location.search).get("id") || 0);
