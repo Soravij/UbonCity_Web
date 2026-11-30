@@ -80,6 +80,14 @@ function evidenceValue(e) {
   if (Array.isArray(e.list_value_json) && e.list_value_json.length) parts.push(e.list_value_json.join(", "));
   return parts.join(" · ");
 }
+function shortenUrl(u) {
+  let s; try { s = decodeURI(u); } catch { s = u; }
+  s = s.replace(/^https?:\/\/(www\.)?/i, "");
+  return s.length > 40 ? `${s.slice(0, 40)}…` : s;
+}
+function compactText(t) {
+  return String(t || "").replace(/https?:\/\/[^\s·,]+/g, (m) => shortenUrl(m));
+}
 
 async function loadAssets() {
   const [wf, refs] = await Promise.all([
@@ -121,9 +129,10 @@ function renderImages() {
   qs("qc-images").innerHTML = state.assets.length ? state.assets.map((a) => {
     const on = isSelected(a);
     const src = sanitizeUrl(a.preview_url || a.url || a.public_url || "");
-    return `<div class="bulk-merge-card" data-ref-card="${esc(refIdOf(a))}" style="padding:6px;min-width:0;${on ? "border-color:var(--accent);border-width:2px" : ""}">
+    return `<div class="bulk-merge-card" data-ref-card="${esc(refIdOf(a))}" role="button"
+      style="padding:4px;min-width:0;position:relative;cursor:pointer;${on ? "border-color:var(--accent);border-width:3px;" : ""}${mine ? "" : "opacity:.6;"}">
       ${src ? `<img src="${esc(src)}" alt="" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;display:block" />` : `<p class="muted">ไม่มีภาพ</p>`}
-      <button type="button" class="${on ? "primary" : "utility-action"}" data-ref-id="${esc(refIdOf(a))}" ${mine ? "" : "disabled"} style="width:100%;margin-top:6px">${on ? "✓ เลือกแล้ว" : "เลือก"}</button>
+      ${on ? `<span style="position:absolute;top:8px;right:8px;background:var(--accent);color:#fff;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:700">✓</span>` : ""}
     </div>`;
   }).join("") : `<p class="muted">ยังไม่มีรูป</p>`;
 }
@@ -142,18 +151,15 @@ function renderEvidence() {
   const mine = isMine();
   qs("qc-evidence").innerHTML = state.evidence.length ? state.evidence.map((e) => {
     const ctx = activeContext(e.id);
-    const val = evidenceValue(e);
-    const body = val.length > 200
-      ? `<details><summary style="overflow-wrap:anywhere;white-space:normal">${esc(val.slice(0, 200))}…</summary><div class="bulk-merge-meta">${esc(val)}</div></details>`
-      : `<div class="bulk-merge-meta">${esc(val || "-")}</div>`;
-    return `<div class="bulk-merge-card" style="min-width:0;overflow-wrap:anywhere">
-      <div class="bulk-merge-preview"><span>${esc(BLOCK_TYPE_LABEL[e.block_type] || e.block_type || "-")}</span><span>${esc(e.source_type || "-")}</span></div>
+    const on = Boolean(ctx);
+    const val = compactText(evidenceValue(e));
+    const body = val.length > 120
+      ? `<details style="margin-top:4px"><summary style="overflow-wrap:anywhere;white-space:normal">${esc(val.slice(0, 120))}…</summary><div class="bulk-merge-meta">${esc(val)}</div></details>`
+      : `<div class="bulk-merge-meta" style="margin-top:4px">${esc(val || "-")}</div>`;
+    return `<div class="bulk-merge-card" data-ev-card="${Number(e.id)}" data-ctx-id="${on ? Number(ctx.id) : ""}" role="button"
+      style="padding:8px 10px;min-width:0;overflow-wrap:anywhere;cursor:pointer;${on ? "border-color:var(--accent);border-width:2px;" : ""}${mine ? "" : "opacity:.6;"}">
+      <div class="bulk-merge-preview" style="margin-top:0"><span>${on ? "✓ " : ""}${esc(BLOCK_TYPE_LABEL[e.block_type] || e.block_type || "-")}</span><span>${esc(e.source_type || "-")}</span></div>
       ${body}
-      <div class="toolbar" style="margin-top:8px">
-        ${ctx
-          ? `<button type="button" class="primary" data-ev-off="${Number(ctx.id)}" ${mine ? "" : "disabled"}>✓ ส่งให้ Agent</button>`
-          : `<button type="button" class="utility-action" data-ev-on="${Number(e.id)}" ${mine ? "" : "disabled"}>เลือก</button>`}
-      </div>
     </div>`;
   }).join("") : `<p class="muted">ยังไม่มีข้อมูลอ้างอิง</p>`;
 }
@@ -240,20 +246,16 @@ function wire() {
   });
 
   qs("qc-images").addEventListener("click", (ev) => {
-    let t = ev.target.closest("button[data-ref-id]");
-    if (!t) {
-      const card = ev.target.closest("[data-ref-card]");
-      if (!card) return;
-      t = card.querySelector("button[data-ref-id]");
-    }
-    if (!t || t.disabled) return;
-    const a = state.assets.find((x) => String(refIdOf(x)) === t.dataset.refId); if (!a) return;
+    const card = ev.target.closest("[data-ref-card]"); if (!card) return;
+    if (!isMine()) { setBanner("ต้องรับงานก่อน", "error"); return; }
+    const refId = card.dataset.refCard;
+    const a = state.assets.find((x) => String(refIdOf(x)) === refId); if (!a) return;
     const next = !isSelected(a);
     if (next && state.assets.filter(isSelected).length >= state.maxRefs) {
       setBanner(`เลือกรูปได้สูงสุด ${state.maxRefs} รูป`, "error"); return;
     }
     runBusy("กำลังบันทึก...", async () => {
-      await api(`/api/items/${itemId}/reference-media/${encodeURIComponent(t.dataset.refId)}/selected`, {
+      await api(`/api/items/${itemId}/reference-media/${encodeURIComponent(refId)}/selected`, {
         method: "PATCH", body: JSON.stringify({ selected: next }),
       });
       await loadAssets(); renderImages(); setBanner("", "");
@@ -261,21 +263,22 @@ function wire() {
   });
 
   qs("qc-evidence").addEventListener("click", (ev) => {
-    const t = ev.target.closest("button"); if (!t) return;
-    if (t.dataset.evOff) {
+    if (ev.target.closest("summary, details")) return;
+    const card = ev.target.closest("[data-ev-card]"); if (!card) return;
+    if (!isMine()) { setBanner("ต้องรับงานก่อน", "error"); return; }
+    const ctxId = Number(card.dataset.ctxId || 0);
+    if (ctxId) {
       runBusy("กำลังบันทึก...", async () => {
-        await api(`/api/items/${itemId}/approved-context/${Number(t.dataset.evOff)}`, { method: "PATCH", body: JSON.stringify({ status: "inactive" }) });
+        await api(`/api/items/${itemId}/approved-context/${ctxId}`, { method: "PATCH", body: JSON.stringify({ status: "inactive" }) });
         await loadEvidence(); renderEvidence(); renderGuard(); setBanner("", "");
       });
       return;
     }
-    if (t.dataset.evOn) {
-      const e = state.evidence.find((x) => Number(x.id) === Number(t.dataset.evOn)); if (!e) return;
-      runBusy("กำลังบันทึก...", async () => {
-        await approveEvidence(e);
-        await loadEvidence(); renderEvidence(); renderGuard(); setBanner("", "");
-      });
-    }
+    const e = state.evidence.find((x) => Number(x.id) === Number(card.dataset.evCard)); if (!e) return;
+    runBusy("กำลังบันทึก...", async () => {
+      await approveEvidence(e);
+      await loadEvidence(); renderEvidence(); renderGuard(); setBanner("", "");
+    });
   });
 
   qs("qc-select-all").addEventListener("click", () => {
