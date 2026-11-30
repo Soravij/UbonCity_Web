@@ -14386,6 +14386,8 @@ app.post("/api/source-raw-items/import", requireRole("admin"), workflowRateLimit
   }
 });
 
+const QUICK_ROLLBACK = new Error("quick-rollback");
+
 function listQuickCandidateRows() {
   return db.prepare(`
     SELECT i.id, i.title, i.latitude, i.longitude, i.google_place_id, i.map_url, w.production_state
@@ -14466,24 +14468,21 @@ app.post("/api/quick/collect", requireRole("admin"), workflowRateLimit, async (r
 
     if (targetItemId) {
       const rawItem = hydrateRawSourceItems(batchUid, [rawItemId])[0];
-      db.exec("BEGIN IMMEDIATE");
-      let result;
+      let result = null;
+      let conflict = false;
       try {
-        const claim = db.prepare(
-          "UPDATE source_raw_items SET status='quick_imported' WHERE id=? AND batch_uid=? AND status='raw'"
-        ).run(rawItemId, batchUid);
-        if (claim.changes !== 1) {
-          db.exec("ROLLBACK");
-          res.status(409).json({ error: "raw นี้ถูกใช้ไปแล้ว" });
-          return;
-        }
-        result = importCollectedRawItem(rawItem, "manual", "merge", targetItemId, actorEmail(req), {});
-        if (["new", "merge", "duplicate"].includes(result?.mode)) db.exec("COMMIT");
-        else db.exec("ROLLBACK");
+        repo.withTransaction(() => {
+          const claim = db.prepare(
+            "UPDATE source_raw_items SET status='quick_imported' WHERE id=? AND batch_uid=? AND status='raw'"
+          ).run(rawItemId, batchUid);
+          if (claim.changes !== 1) { conflict = true; throw QUICK_ROLLBACK; }
+          result = importCollectedRawItem(rawItem, "manual", "merge", targetItemId, actorEmail(req), {});
+          if (!["new", "merge", "duplicate"].includes(result?.mode)) throw QUICK_ROLLBACK;
+        });
       } catch (err) {
-        try { db.exec("ROLLBACK"); } catch {}
-        throw err;
+        if (err !== QUICK_ROLLBACK) throw err;
       }
+      if (conflict) { res.status(409).json({ error: "raw นี้ถูกใช้ไปแล้ว" }); return; }
       res.json({ ...base, ...quickImportSummary(result) });
       return;
     }
@@ -14510,30 +14509,155 @@ app.post("/api/quick/decide", requireRole("admin"), workflowRateLimit, (req, res
     if (decision === "merge" && !itemId) { res.status(400).json({ error: "ต้องระบุ item_id" }); return; }
     const rawItem = hydrateRawSourceItems(batchUid, [rawItemId])[0];
     if (!rawItem) { res.status(404).json({ error: "ไม่พบ raw" }); return; }
-    db.exec("BEGIN IMMEDIATE");
-    let result;
+    let result = null;
+    let conflict = false;
     try {
-      const claim = db.prepare(
-        "UPDATE source_raw_items SET status='quick_imported' WHERE id=? AND batch_uid=? AND status='raw'"
-      ).run(rawItemId, batchUid);
-      if (claim.changes !== 1) {
-        db.exec("ROLLBACK");
-        res.status(409).json({ error: "raw นี้ถูกใช้ไปแล้ว" });
-        return;
-      }
-      result = importCollectedRawItem(
-        rawItem, "manual", decision, decision === "merge" ? itemId : 0, actorEmail(req),
-        { allowPlaceIdConflict: req.body?.allow_conflict === true }
-      );
-      if (["new", "merge", "duplicate"].includes(result?.mode)) db.exec("COMMIT");
-      else db.exec("ROLLBACK");
+      repo.withTransaction(() => {
+        const claim = db.prepare(
+          "UPDATE source_raw_items SET status='quick_imported' WHERE id=? AND batch_uid=? AND status='raw'"
+        ).run(rawItemId, batchUid);
+        if (claim.changes !== 1) { conflict = true; throw QUICK_ROLLBACK; }
+        result = importCollectedRawItem(
+          rawItem, "manual", decision, decision === "merge" ? itemId : 0, actorEmail(req),
+          { allowPlaceIdConflict: req.body?.allow_conflict === true }
+        );
+        if (!["new", "merge", "duplicate"].includes(result?.mode)) throw QUICK_ROLLBACK;
+      });
     } catch (err) {
-      try { db.exec("ROLLBACK"); } catch {}
-      throw err;
+      if (err !== QUICK_ROLLBACK) throw err;
     }
+    if (conflict) { res.status(409).json({ error: "raw นี้ถูกใช้ไปแล้ว" }); return; }
     res.json({ ok: true, batch_uid: batchUid, raw_item_id: rawItemId, ...quickImportSummary(result) });
   } catch (err) {
     res.status(500).json({ error: String(err?.message || "quick decide failed") });
+  }
+});
+
+app.post("/api/quick/start-field", requireRole("admin"), workflowRateLimit, (req, res) => {
+  try {
+    const id = Number(req.params?.id || req.body?.item_id || 0);
+    if (!id) { res.status(400).json({ error: "ต้องระบุ item_id" }); return; }
+    const item = repo.getItem(id);
+    if (!item) { res.status(404).json({ error: "ไม่พบ item" }); return; }
+    if (item.type !== "place") { res.status(409).json({ error: "ใช้ได้เฉพาะสถานที่" }); return; }
+    if (!ensureItemMutationAccess(req, res, item) || !ensurePrepItemEditAccess(req, res, item)) {
+      return;
+    }
+    const role = actorPolicyRole(req);
+    const actor = actorEmail(req);
+    const actorUserId = Number(req.authUser?.id || 0) || null;
+    if (!actorUserId) { res.status(400).json({ error: "ไม่พบผู้ใช้" }); return; }
+
+    let assignmentId = 0;
+    let fieldPackId = 0;
+    repo.withTransaction(() => {
+      const before = repo.ensureWorkflowModel(id);
+      if (String(before?.production_state || "") !== "generated") {
+        throw Object.assign(new Error(`สถานะต้องเป็น generated (ตอนนี้ ${before?.production_state || "-"})`), { status: 409 });
+      }
+      const fieldPack = repo.getCurrentFieldPackByItem(id);
+      if (!fieldPack) throw Object.assign(new Error("ยังไม่มี field pack"), { status: 409 });
+      fieldPackId = Number(fieldPack.id || 0);
+
+      if (String(fieldPack.status || "") !== "ready_for_field") {
+        assertFieldPackReadyProductionGate(item, fieldPack.status, "ready_for_field");
+        repo.updateFieldPack(fieldPack.id, {
+          ...fieldPack,
+          status: "ready_for_field",
+          updated_by: actor,
+        });
+      }
+
+      repo.upsertWorkflowModel(
+        id,
+        { production_state: "ready_for_content", last_transition_note: "quick start field (mobile)" },
+        actor,
+        { actor_role: role, reason_code: "place_p1_review_approved" }
+      );
+
+      const normalizedPayload = {
+        assignee_user_id: actorUserId,
+        assignee_name: null,
+        assignee_contact: null,
+        external_assignee_profile_json: null,
+        assignment_kind: "field",
+        content_item_id: id,
+        due_at: null,
+        contributor_note: "งานด่วนจากมือถือ",
+      };
+      const fieldResult = repo.createAssignmentFromReadiness(
+        id,
+        normalizedPayload,
+        actorUserId,
+        actor,
+        role,
+        { requireReadyForHandoff: false }
+      );
+      const assignment = fieldResult?.assignment || null;
+      assignmentId = Number(assignment?.id || 0);
+
+      repo.updateAssignmentState(assignmentId, "in_progress", actor, {
+        actor_role: role,
+        reason_code: "assignment_reopened_in_progress",
+        actor_user_id: actorUserId,
+      });
+
+      repo.logAudit(actor, "workflow.quick_start_field", "content_item", String(id), {
+        field_pack_id: fieldPackId,
+        assignment_id: assignmentId,
+      });
+    });
+
+    let aiInputCleanup = null;
+    try {
+      aiInputCleanup = cleanupAiInputAssetsAfterAssignmentCreated(id);
+      repo.logAudit(actor, "assignment.ai_input_cleanup.post_create", "content_item", String(id), {
+        assignment_id: assignmentId || null,
+        mode: "field_pack_handoff",
+        ...aiInputCleanup,
+      }, {
+        assignment_id: assignmentId || null,
+      });
+      repo.logAudit(actor, "assignment.ai_input_cleanup.post_create", "assignment", String(assignmentId || ""), {
+        content_item_id: id,
+        mode: "field_pack_handoff",
+        ...aiInputCleanup,
+      }, {
+        assignment_id: assignmentId || null,
+      });
+    } catch (cleanupErr) {
+      const cleanupMessage = String(cleanupErr?.message || "post-create ai input cleanup failed");
+      repo.logAudit(actor, "assignment.ai_input_cleanup.error", "content_item", String(id), {
+        assignment_id: assignmentId || null,
+        mode: "field_pack_handoff",
+        error: cleanupMessage,
+      }, {
+        assignment_id: assignmentId || null,
+      });
+      repo.logAudit(actor, "assignment.ai_input_cleanup.error", "assignment", String(assignmentId || ""), {
+        content_item_id: id,
+        mode: "field_pack_handoff",
+        error: cleanupMessage,
+      }, {
+        assignment_id: assignmentId || null,
+      });
+      aiInputCleanup = {
+        ok: false,
+        error: cleanupMessage,
+      };
+    }
+
+    res.json({
+      ok: true,
+      item_id: id,
+      assignment_id: assignmentId,
+      work_url: `/?tab=work&assignment_id=${assignmentId}`,
+      brief_url: `/field-brief.html?id=${id}&assignment_id=${assignmentId}`,
+    });
+  } catch (err) {
+    const status = Number(err?.status || 0)
+      || (/INVALID_TRANSITION|INVALID_PRODUCTION_TRANSITION|FIELD_PACK_HEAD_NOT_GENERATED|open field round/i.test(String(err?.code || err?.message || "")) ? 409 : 500);
+    res.status(status).json({ error: String(err?.message || "quick start field failed") });
   }
 });
 

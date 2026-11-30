@@ -13126,6 +13126,7 @@ export function createRepository(db) {
     releaseItemClaim,
     takeOverItemClaim,
     logAudit,
+    withTransaction(fn) { return runInTransaction(db, fn); },
   };
 }
 

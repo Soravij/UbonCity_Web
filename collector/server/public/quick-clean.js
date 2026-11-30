@@ -205,6 +205,15 @@ function blockers() {
   return out;
 }
 function renderGuard() {
+  const ps = String(state.item?.production_state || "").trim().toLowerCase();
+  const generated = ps === "generated";
+  qs("qc-run").classList.toggle("hidden", generated);
+  qs("qc-start-field").classList.toggle("hidden", !generated);
+  if (generated) {
+    qs("qc-guard").textContent = isMine() ? "Agent ทำ field pack แล้ว — พร้อมออกไปทำงาน" : "ต้องรับงานก่อน";
+    qs("qc-start-field").disabled = !isMine();
+    return;
+  }
   const b = blockers();
   qs("qc-guard").textContent = b.length ? `ยังส่งไม่ได้: ${b.join(" / ")}` : "พร้อมส่งให้ Agent";
   qs("qc-run").disabled = b.length > 0;
@@ -320,6 +329,16 @@ function wire() {
       setBanner("ส่งให้ Agent แล้ว — รอผล field pack", "success");
       qs("qc-run").disabled = true;
       qs("qc-open-editor").classList.remove("hidden");
+      state.item = await api(`/api/items/${itemId}`);
+      renderGuard();
+    });
+  });
+
+  qs("qc-start-field").addEventListener("click", () => {
+    if (!isMine()) { setBanner("ต้องรับงานก่อน", "error"); return; }
+    runBusy("กำลังเตรียมงานหน้างาน...", async () => {
+      const r = await api("/api/quick/start-field", { method: "POST", body: JSON.stringify({ item_id: itemId }) });
+      if (r?.work_url) location.href = r.work_url;
     });
   });
 }
