@@ -300,6 +300,13 @@ function wire() {
     const b = blockers();
     if (b.length) { setBanner(b.join(" / "), "error"); return; }
     runBusy("กำลังส่งให้ Agent...", async () => {
+      if (String(state.item?.production_state || "").trim().toLowerCase() === "collected") {
+        await api(`/api/items/${itemId}`, {
+          method: "PUT",
+          body: JSON.stringify({ id: itemId, workflow_action: "mark_cleaned" }),
+        });
+        state.item = await api(`/api/items/${itemId}`);
+      }
       await api(`/api/items/${itemId}/draft-input-preview?snapshot=1`);
       await api("/api/run/ai-draft", {
         method: "POST",
