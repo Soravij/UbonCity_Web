@@ -121,15 +121,21 @@ function renderImages() {
   qs("qc-images").innerHTML = state.assets.length ? state.assets.map((a) => {
     const on = isSelected(a);
     const src = sanitizeUrl(a.preview_url || a.url || a.public_url || "");
-    return `<div class="bulk-merge-card">
-      ${src ? `<img src="${esc(src)}" alt="" loading="lazy" style="width:100%;border-radius:8px;display:block" />` : `<p class="muted">ไม่มีภาพตัวอย่าง</p>`}
-      <div class="toolbar" style="margin-top:8px">
-        <button type="button" class="${on ? "primary" : "utility-action"}" data-ref-id="${esc(refIdOf(a))}" ${mine ? "" : "disabled"}>${on ? "✓ ส่งให้ Agent" : "เลือกรูปนี้"}</button>
-      </div>
+    return `<div class="bulk-merge-card" data-ref-card="${esc(refIdOf(a))}" style="padding:6px;min-width:0;${on ? "border-color:var(--accent);border-width:2px" : ""}">
+      ${src ? `<img src="${esc(src)}" alt="" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;display:block" />` : `<p class="muted">ไม่มีภาพ</p>`}
+      <button type="button" class="${on ? "primary" : "utility-action"}" data-ref-id="${esc(refIdOf(a))}" ${mine ? "" : "disabled"} style="width:100%;margin-top:6px">${on ? "✓ เลือกแล้ว" : "เลือก"}</button>
     </div>`;
   }).join("") : `<p class="muted">ยังไม่มีรูป</p>`;
 }
 
+const BLOCK_TYPE_LABEL = {
+  fact: "ข้อเท็จจริง",
+  mention: "ข้อความอ้างอิง",
+  review_snippet: "รีวิวย่อ",
+  social_proof: "สัญญาณความนิยม",
+  editor_note: "บันทึกเพิ่มเติม",
+  media: "สื่อ",
+};
 function renderEvidence() {
   const activeCount = state.evidence.filter((e) => activeContext(e.id)).length;
   qs("qc-ev-count").textContent = `เลือก ${activeCount}/${state.evidence.length}`;
@@ -138,10 +144,10 @@ function renderEvidence() {
     const ctx = activeContext(e.id);
     const val = evidenceValue(e);
     const body = val.length > 200
-      ? `<details><summary>${esc(val.slice(0, 200))}…</summary><div class="bulk-merge-meta">${esc(val)}</div></details>`
+      ? `<details><summary style="overflow-wrap:anywhere;white-space:normal">${esc(val.slice(0, 200))}…</summary><div class="bulk-merge-meta">${esc(val)}</div></details>`
       : `<div class="bulk-merge-meta">${esc(val || "-")}</div>`;
-    return `<div class="bulk-merge-card">
-      <div class="bulk-merge-preview"><span>${esc(e.block_type || "-")}</span><span>${esc(e.source_type || "-")}</span></div>
+    return `<div class="bulk-merge-card" style="min-width:0;overflow-wrap:anywhere">
+      <div class="bulk-merge-preview"><span>${esc(BLOCK_TYPE_LABEL[e.block_type] || e.block_type || "-")}</span><span>${esc(e.source_type || "-")}</span></div>
       ${body}
       <div class="toolbar" style="margin-top:8px">
         ${ctx
@@ -234,7 +240,13 @@ function wire() {
   });
 
   qs("qc-images").addEventListener("click", (ev) => {
-    const t = ev.target.closest("button[data-ref-id]"); if (!t) return;
+    let t = ev.target.closest("button[data-ref-id]");
+    if (!t) {
+      const card = ev.target.closest("[data-ref-card]");
+      if (!card) return;
+      t = card.querySelector("button[data-ref-id]");
+    }
+    if (!t || t.disabled) return;
     const a = state.assets.find((x) => String(refIdOf(x)) === t.dataset.refId); if (!a) return;
     const next = !isSelected(a);
     if (next && state.assets.filter(isSelected).length >= state.maxRefs) {
