@@ -79,14 +79,18 @@ function readPayload() {
   return buildFieldAnswerPayload(state.groups, readAnswer, qs("fw-additional").value);
 }
 
-async function saveDraft() {
+function writeLocal(payload, synced) {
+  try { localStorage.setItem(LOCAL_KEY(), JSON.stringify({ at: Date.now(), synced, payload })); } catch {}
+}
+async function saveDraft(opts = {}) {
   const payload = readPayload();
   const text = JSON.stringify(payload);
-  try { localStorage.setItem(LOCAL_KEY(), JSON.stringify({ at: Date.now(), payload })); } catch {}
   if (text === state.lastSaved) return;
+  writeLocal(payload, false);
   try {
-    await api(`/api/assignments/${assignmentId}/draft`, { method: "PUT", body: JSON.stringify({ article_payload_json: payload }) });
+    await api(`/api/assignments/${assignmentId}/draft`, { method: "PUT", keepalive: Boolean(opts.keepalive), body: JSON.stringify({ article_payload_json: payload }) });
     state.lastSaved = text;
+    writeLocal(payload, true);
     qs("fw-draft-status").textContent = `บันทึกร่างแล้ว ${new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`;
   } catch (e) {
     qs("fw-draft-status").textContent = `ยังบันทึกขึ้นระบบไม่ได้ (เก็บไว้ในเครื่องแล้ว): ${e.message}`;
@@ -112,10 +116,15 @@ async function loadJob() {
   qs("fw-summary").innerHTML = summary.length ? summary.map((s) => `<p>${esc(s)}</p>`).join("") : `<p class="muted">ยังไม่มีสรุปงาน</p>`;
 
   let draft = null;
-  try { const d = await api(`/api/assignments/${assignmentId}/draft`); draft = d?.draft || null; } catch {}
-  if (!draft) {
-    try { draft = JSON.parse(localStorage.getItem(LOCAL_KEY()) || "null")?.payload || null; } catch {}
-  }
+  try {
+    const d = await api(`/api/assignments/${assignmentId}/draft`);
+    const raw = d?.draft?.article_payload_json;
+    draft = typeof raw === "string" ? JSON.parse(raw) : (raw || null);
+  } catch {}
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem(LOCAL_KEY()) || "null"); } catch {}
+  const useLocal = Boolean(local?.payload) && (local.synced === false || !draft);
+  if (useLocal) draft = local.payload;
   const lookup = answerLookup(draft);
   qs("fw-verify").innerHTML = promptCards("verified_answers", state.groups.mustVerify, lookup);
   qs("fw-ask").innerHTML = promptCards("question_answers", state.groups.mustAsk, lookup);
@@ -125,7 +134,11 @@ async function loadJob() {
       <div class="bulk-merge-preview"><span>${esc(c.capture_type === "video" ? "วิดีโอ" : c.capture_type === "both" ? "รูป + วิดีโอ" : "รูป")}</span></div>
     </div>`).join("") : `<p class="muted">ไม่มี</p>`;
   qs("fw-additional").value = String(draft?.additional_text || "");
-  state.lastSaved = JSON.stringify(readPayload());
+  state.lastSaved = useLocal ? "" : JSON.stringify(readPayload());
+  if (useLocal) {
+    qs("fw-draft-status").textContent = "ใช้ร่างที่เก็บในเครื่อง กำลังบันทึกขึ้นระบบ";
+    scheduleSave();
+  }
 }
 
 function wire() {
@@ -140,7 +153,7 @@ function wire() {
     location.href = `/field-brief.html?id=${Number(state.job?.content_item_id || 0)}&assignment_id=${assignmentId}`;
   });
   qs("fw-job").addEventListener("input", (ev) => { if (ev.target.matches("textarea")) scheduleSave(); });
-  window.addEventListener("pagehide", () => { if (assignmentId) saveDraft(); });
+  window.addEventListener("pagehide", () => { if (assignmentId) saveDraft({ keepalive: true }); });
 }
 
 (async () => {

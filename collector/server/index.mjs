@@ -14678,6 +14678,7 @@ app.get("/api/field-work/mine", requireRole("owner", "admin", "user", "freelance
       ).slice(0, limit)
       : buildActionableAssignmentsForActor(actorId, limit);
     const items = rows
+      .filter((row) => Number(row?.assignee_user_id || 0) === actorId)
       .filter((row) => String(row?.assignment_kind || "").trim().toLowerCase() === "field")
       .map((row) => {
         const item = repo.getItem(Number(row.content_item_id || 0)) || {};
