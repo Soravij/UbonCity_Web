@@ -14608,6 +14608,8 @@ app.post("/api/quick/start-field", requireRole("admin"), workflowRateLimit, (req
       });
     });
 
+    if (!assignmentId) { res.status(500).json({ error: "สร้าง assignment ไม่สำเร็จ" }); return; }
+
     let aiInputCleanup = null;
     try {
       aiInputCleanup = cleanupAiInputAssetsAfterAssignmentCreated(id);

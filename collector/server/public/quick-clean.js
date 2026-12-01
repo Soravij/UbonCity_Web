@@ -337,8 +337,14 @@ function wire() {
   qs("qc-start-field").addEventListener("click", () => {
     if (!isMine()) { setBanner("ต้องรับงานก่อน", "error"); return; }
     runBusy("กำลังเตรียมงานหน้างาน...", async () => {
-      const r = await api("/api/quick/start-field", { method: "POST", body: JSON.stringify({ item_id: itemId }) });
-      if (r?.work_url) location.href = r.work_url;
+      try {
+        const r = await api("/api/quick/start-field", { method: "POST", body: JSON.stringify({ item_id: itemId }) });
+        if (r?.assignment_id && r?.work_url) { location.href = r.work_url; return; }
+        throw new Error("ไม่ได้ข้อมูลงานกลับมา");
+      } finally {
+        state.item = await api(`/api/items/${itemId}`).catch(() => state.item);
+        renderGuard();
+      }
     });
   });
 }
