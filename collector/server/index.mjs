@@ -14654,12 +14654,49 @@ app.post("/api/quick/start-field", requireRole("admin"), workflowRateLimit, (req
       item_id: id,
       assignment_id: assignmentId,
       work_url: `/?tab=work&assignment_id=${assignmentId}`,
+      field_url: `/field-work.html?assignment_id=${assignmentId}`,
       brief_url: `/field-brief.html?id=${id}&assignment_id=${assignmentId}`,
     });
   } catch (err) {
     const status = Number(err?.status || 0)
       || (/INVALID_TRANSITION|INVALID_PRODUCTION_TRANSITION|FIELD_PACK_HEAD_NOT_GENERATED|open field round/i.test(String(err?.code || err?.message || "")) ? 409 : 500);
     res.status(status).json({ error: String(err?.message || "quick start field failed") });
+  }
+});
+
+app.get("/api/field-work/mine", requireRole("owner", "admin", "user", "freelance"), (req, res) => {
+  try {
+    const actorId = Number(req.authUser?.id || 0);
+    if (!actorId) { res.status(401).json({ error: "Not logged in" }); return; }
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit || 50) || 50));
+    const role = actorPolicyRole(req);
+    const rows = role === "freelance"
+      ? sortAssignmentsForList(
+        repo
+          .listAssignmentsByAssignee(actorId, limit)
+          .filter((row) => new Set(["assigned", "in_progress", "revision_requested"]).has(String(row?.state || "").trim().toLowerCase()))
+      ).slice(0, limit)
+      : buildActionableAssignmentsForActor(actorId, limit);
+    const items = rows
+      .filter((row) => String(row?.assignment_kind || "").trim().toLowerCase() === "field")
+      .map((row) => {
+        const item = repo.getItem(Number(row.content_item_id || 0)) || {};
+        return {
+          id: row.id,
+          content_item_id: row.content_item_id,
+          state: row.state,
+          due_at: row.due_at || null,
+          revision_round: row.revision_round || 1,
+          item_title: item.title || "",
+          item_category: item.category || "",
+          map_url: item.map_url || "",
+          latitude: item.latitude ?? null,
+          longitude: item.longitude ?? null,
+        };
+      });
+    res.json({ assignments: items });
+  } catch (err) {
+    res.status(500).json({ error: String(err?.message || "field work list failed") });
   }
 });
 
