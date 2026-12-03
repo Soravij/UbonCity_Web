@@ -14682,6 +14682,7 @@ app.get("/api/field-work/mine", requireRole("owner", "admin", "user", "freelance
       .filter((row) => String(row?.assignment_kind || "").trim().toLowerCase() === "field")
       .map((row) => {
         const item = repo.getItem(Number(row.content_item_id || 0)) || {};
+        const handoff = repo.getLatestAssignmentHandoffByAssignment(Number(row.id || 0));
         return {
           id: row.id,
           content_item_id: row.content_item_id,
@@ -14694,6 +14695,7 @@ app.get("/api/field-work/mine", requireRole("owner", "admin", "user", "freelance
           latitude: item.latitude ?? null,
           longitude: item.longitude ?? null,
           note: row.note || "",
+          handoff_package_json: handoff?.handoff_package_json || null,
         };
       });
     res.json({ assignments: items });

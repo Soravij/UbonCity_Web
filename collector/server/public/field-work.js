@@ -1,32 +1,20 @@
 import { initAuthBox } from "./auth-box.js";
-import { getFieldPackPromptGroups, buildFieldAnswerPayload, answerLookup, sanitizeUrl, getPackList } from "./field-work-core.js";
+import {
+  getFieldPackPromptGroups,
+  buildFieldAnswerPayload,
+  answerLookup,
+  sanitizeUrl,
+  getPackList,
+  api,
+  buildAssignmentRequestedCheckReturnSectionHtml,
+  buildAssignmentCaptureSlotKey,
+  createAssignmentSyncBatchId,
+  uploadAssignmentSubmissionFiles,
+  getAssignmentAssetSlotTypeKeyFromAsset,
+} from "./field-work-core.js";
 
 function qs(id) {
   return document.getElementById(id);
-}
-
-async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (!(options.body instanceof FormData) && !headers["Content-Type"]) {
-    headers["Content-Type"] = "application/json";
-  }
-  const token = sessionStorage.getItem("collector_token") || localStorage.getItem("collector_token") || "";
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(path, { ...options, headers, credentials: "same-origin" });
-  if (res.status === 401) {
-    sessionStorage.removeItem("collector_token");
-    localStorage.removeItem("collector_token");
-    window.location.reload();
-    return;
-  }
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({ error: "คำขอไม่สำเร็จ" }));
-    throw new Error(data.error || "เกิดข้อผิดพลาด");
-  }
-
-  const contentType = res.headers.get("content-type") || "";
-  return contentType.includes("application/json") ? res.json() : null;
 }
 
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
@@ -38,8 +26,9 @@ function setBanner(text, kind = "") {
 
 const assignmentId = Number(new URLSearchParams(location.search).get("assignment_id") || 0);
 const STATE_LABEL = { assigned: "รอเริ่ม", in_progress: "กำลังทำ", revision_requested: "ต้องแก้" };
-const state = { job: null, fieldPack: null, groups: { mustVerify: [], mustCapture: [], mustAsk: [] }, saveTimer: 0, lastSaved: "" };
+const state = { job: null, fieldPack: null, groups: { mustVerify: [], mustCapture: [], mustAsk: [] }, handoffPackage: null, assets: [], saveTimer: 0, lastSaved: "" };
 const LOCAL_KEY = () => `fw-draft-${assignmentId}`;
+const CURATION_KEY = () => `fw-curation-${assignmentId}`;
 
 function fmtDate(v) { if (!v) return ""; const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("th-TH"); }
 
@@ -95,6 +84,194 @@ function renderBrief(job, f) {
   }).join("");
 }
 
+// --- Curation (CTA + taxonomy requested checks), rendered via field-work-core.js's
+// copy of app.js's Assignment Work Curation renderer. ---
+
+function loadCurationLocalDraft() {
+  try { return JSON.parse(localStorage.getItem(CURATION_KEY()) || "null"); } catch { return null; }
+}
+function writeCurationLocalDraft(draft) {
+  try { localStorage.setItem(CURATION_KEY(), JSON.stringify(draft)); } catch {}
+}
+
+async function loadHandoffPackage(job) {
+  if (job?.handoff_package_json && typeof job.handoff_package_json === "object") {
+    return job.handoff_package_json;
+  }
+  try {
+    const r = await api(`/api/assignments/${assignmentId}/handoff-source`);
+    return (r?.handoff?.handoff_package_json && typeof r.handoff.handoff_package_json === "object")
+      ? r.handoff.handoff_package_json
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderCuration(handoffPackage, draft) {
+  qs("assignment-submission-requested-checks-fields").innerHTML = buildAssignmentRequestedCheckReturnSectionHtml(state.job, handoffPackage, draft)
+    || `<p class="muted">ไม่มีรายการให้ตรวจ</p>`;
+}
+
+function readCurationDraftFromDom() {
+  const requested_check_returns = {};
+  document.querySelectorAll("#assignment-submission-requested-checks-fields [data-requested-check-row]").forEach((rowEl) => {
+    const returnKey = rowEl.getAttribute("data-requested-check-return-key") || "";
+    if (!returnKey) return;
+    const answerType = rowEl.getAttribute("data-requested-check-answer-type") || "text";
+    const checked = rowEl.querySelector("[data-requested-check-field='checked']")?.checked === true;
+    const conditionNote = rowEl.querySelector("[data-requested-check-field='condition_note']")?.value || "";
+    let value;
+    if (answerType === "number_with_unit") {
+      value = {
+        number: rowEl.querySelector("[data-requested-check-field='value-number']")?.value || "",
+        unit: rowEl.querySelector("[data-requested-check-field='value-unit']")?.value || "",
+      };
+    } else if (answerType === "multi_select") {
+      const raw = rowEl.querySelector("[data-requested-check-field='value']")?.value || "";
+      value = raw.split("\n").map((v) => v.trim()).filter(Boolean);
+    } else {
+      const field = rowEl.querySelector("[data-requested-check-field='value']");
+      value = field ? field.value : "";
+    }
+    requested_check_returns[returnKey] = { checked, value, condition_note: conditionNote, answer_type: answerType };
+  });
+  return { requested_check_returns };
+}
+
+function updateCurationCount() {
+  const rows = Array.from(document.querySelectorAll("#assignment-submission-requested-checks-fields [data-requested-check-row]"));
+  const done = rows.filter((r) => r.querySelector("[data-requested-check-field='checked']")?.checked === true).length;
+  const el = qs("fw-curation-count");
+  if (el) el.textContent = `${done}/${rows.length}`;
+  return { done, total: rows.length };
+}
+
+function persistCurationDraft() {
+  writeCurationLocalDraft(readCurationDraftFromDom());
+  updateCurationCount();
+}
+
+// --- Capture / upload, one file-picker per brief shot. ---
+
+function captureSlotsForItem(item, index) {
+  const itemOrder = Number.isFinite(Number(item?.item_order)) ? Number(item.item_order) : index;
+  const captureType = ["photo", "video", "both"].includes(item?.capture_type) ? item.capture_type : "photo";
+  const prompt = item?.item_text || "";
+  if (captureType === "both") {
+    return [
+      { mediaType: "image", accept: "image/*", label: "เลือกรูป", slotKey: buildAssignmentCaptureSlotKey({ prompt, itemOrder, mediaType: "image", captureType }) },
+      { mediaType: "video", accept: "video/*", label: "เลือกวิดีโอ", slotKey: buildAssignmentCaptureSlotKey({ prompt, itemOrder, mediaType: "video", captureType }) },
+    ];
+  }
+  const mediaType = captureType === "video" ? "video" : "image";
+  return [{
+    mediaType,
+    accept: mediaType === "video" ? "video/*" : "image/*",
+    label: mediaType === "video" ? "เลือกวิดีโอ" : "เลือกรูป",
+    slotKey: buildAssignmentCaptureSlotKey({ prompt, itemOrder, mediaType, captureType }),
+  }];
+}
+
+function assetsForSlotKeys(slotKeys) {
+  return (state.assets || []).filter((a) => {
+    const key = getAssignmentAssetSlotTypeKeyFromAsset(a);
+    return key && slotKeys.includes(key.split("|")[0]);
+  });
+}
+
+function renderCapture() {
+  const items = state.groups.mustCapture;
+  qs("fw-capture").innerHTML = items.length ? items.map((c, i) => {
+    const slots = captureSlotsForItem(c, i);
+    return `
+    <div class="bulk-merge-card" style="min-width:0;overflow-wrap:anywhere" data-capture-card="${i}">
+      <div class="bulk-merge-title">${i + 1}. ${esc(c.item_text)}</div>
+      <div class="toolbar" style="margin-top:8px">
+        ${slots.map((s) => `
+          <label class="utility-action" style="cursor:pointer">${esc(s.label)}
+            <input type="file" multiple accept="${esc(s.accept)}" data-capture-input data-slot-key="${esc(s.slotKey)}" style="display:none" />
+          </label>`).join("")}
+      </div>
+      <p class="muted" data-capture-status></p>
+      <div class="bulk-merge-list" data-capture-thumbs style="margin-top:8px;grid-template-columns:repeat(auto-fill,minmax(100px,1fr))"></div>
+    </div>`;
+  }).join("") : `<p class="muted">ไม่มี</p>`;
+  renderCaptureThumbs();
+}
+
+function renderCaptureThumbs() {
+  document.querySelectorAll("[data-capture-card]").forEach((card) => {
+    const index = Number(card.dataset.captureCard);
+    const item = state.groups.mustCapture[index];
+    if (!item) return;
+    const slotKeys = captureSlotsForItem(item, index).map((s) => s.slotKey);
+    const thumbs = assetsForSlotKeys(slotKeys);
+    const container = card.querySelector("[data-capture-thumbs]");
+    if (!container) return;
+    container.innerHTML = thumbs.map((a) => {
+      const isVideo = String(a.mime_type || "").trim().toLowerCase().startsWith("video/");
+      const src = sanitizeUrl(a.public_url || "");
+      return `<div class="bulk-merge-card" style="padding:4px;min-width:0">
+        ${isVideo
+          ? `<p class="muted" style="overflow-wrap:anywhere;margin:0">${esc(a.file_name || "วิดีโอ")}</p>`
+          : (src ? `<img src="${esc(src)}" alt="" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;display:block" />` : `<p class="muted">ไม่มีภาพ</p>`)}
+      </div>`;
+    }).join("");
+  });
+}
+
+function updateCaptureCount() {
+  const items = state.groups.mustCapture;
+  const done = items.filter((c, i) => assetsForSlotKeys(captureSlotsForItem(c, i).map((s) => s.slotKey)).length > 0).length;
+  const el = qs("fw-capture-count");
+  if (el) el.textContent = `${done}/${items.length}`;
+  return { done, total: items.length };
+}
+
+async function refreshAssets() {
+  try {
+    const rows = await api(`/api/assets?assignment_id=${assignmentId}`);
+    state.assets = Array.isArray(rows) ? rows : [];
+  } catch {
+    state.assets = state.assets || [];
+  }
+  renderCaptureThumbs();
+  updateCaptureCount();
+}
+
+async function handleCaptureFiles(input) {
+  const files = Array.from(input.files || []);
+  if (!files.length) return;
+  const slotKey = input.dataset.slotKey || "";
+  const card = input.closest("[data-capture-card]");
+  const statusEl = card?.querySelector("[data-capture-status]");
+  const index = Number(card?.dataset.captureCard);
+  const item = Number.isFinite(index) ? state.groups.mustCapture[index] : null;
+  const hasExisting = assetsForSlotKeys([slotKey]).length > 0;
+  if (hasExisting && !window.confirm("อัปใหม่จะแทนไฟล์เดิมของช็อตนี้")) {
+    input.value = "";
+    return;
+  }
+  const syncBatchId = createAssignmentSyncBatchId(assignmentId);
+  const fileQueue = files.map((file) => ({ file, slug: slotKey, prompt: item?.item_text || "" }));
+  if (statusEl) statusEl.textContent = `กำลังอัป 0/${files.length} · 0%`;
+  try {
+    await uploadAssignmentSubmissionFiles(assignmentId, fileQueue, {
+      syncBatchId,
+      onProgress: ({ done, total, pct }) => {
+        if (statusEl) statusEl.textContent = `กำลังอัป ${done + 1}/${total} · ${pct}%`;
+      },
+    });
+    if (statusEl) statusEl.textContent = `อัปแล้ว ${files.length}/${files.length} · 100%`;
+    await refreshAssets();
+  } catch (e) {
+    if (statusEl) statusEl.textContent = `อัปโหลดไม่สำเร็จ: ${e.message}`;
+  } finally {
+    input.value = "";
+  }
+}
+
 function updateProgress() {
   const count = (group) => {
     const els = Array.from(document.querySelectorAll("textarea[data-group]")).filter((t) => t.dataset.group === group);
@@ -102,10 +279,9 @@ function updateProgress() {
     return { done: els.filter((t) => t.value.trim()).length, total: els.length };
   };
   const v = count("verified_answers"), a = count("question_answers");
-  const cap = { done: 0, total: state.groups.mustCapture.length };
+  const cap = updateCaptureCount();
   qs("fw-verify-count").textContent = `${v.done}/${v.total}`;
   qs("fw-ask-count").textContent = `${a.done}/${a.total}`;
-  qs("fw-capture-count").textContent = `${cap.done}/${cap.total}`;
   qs("fw-progress").textContent = `ตอบ ${v.done + a.done}/${v.total + a.total} · ถ่าย ${cap.done}/${cap.total}`;
   return { v, a, cap };
 }
@@ -154,6 +330,13 @@ async function loadJob() {
   const f = state.fieldPack || {};
   renderBrief(job, f);
 
+  state.handoffPackage = await loadHandoffPackage(job);
+  renderCuration(state.handoffPackage, loadCurationLocalDraft());
+  updateCurationCount();
+
+  renderCapture();
+  await refreshAssets();
+
   let draft = null;
   try {
     const d = await api(`/api/assignments/${assignmentId}/draft`);
@@ -167,11 +350,6 @@ async function loadJob() {
   const lookup = answerLookup(draft);
   qs("fw-verify").innerHTML = promptCards("verified_answers", state.groups.mustVerify, lookup);
   qs("fw-ask").innerHTML = promptCards("question_answers", state.groups.mustAsk, lookup);
-  qs("fw-capture").innerHTML = state.groups.mustCapture.length ? state.groups.mustCapture.map((c, i) => `
-    <div class="bulk-merge-card" style="min-width:0;overflow-wrap:anywhere">
-      <div class="bulk-merge-title">${i + 1}. ${esc(c.item_text)}</div>
-      <div class="bulk-merge-preview"><span>${esc(c.capture_type === "video" ? "วิดีโอ" : c.capture_type === "both" ? "รูป + วิดีโอ" : "รูป")}</span></div>
-    </div>`).join("") : `<p class="muted">ไม่มี</p>`;
   qs("fw-additional").value = String(draft?.additional_text || "");
   state.lastSaved = useLocal ? "" : JSON.stringify(readPayload());
   if (useLocal) {
@@ -196,7 +374,22 @@ function wire() {
   });
   qs("fw-back").addEventListener("click", () => { location.href = "/field-work.html"; });
   qs("fw-nav").addEventListener("click", () => { if (state.job?.map_url) window.open(state.job.map_url, "_blank", "noopener"); });
-  qs("fw-job").addEventListener("input", (ev) => { if (ev.target.matches("textarea")) { autoGrow(ev.target); updateProgress(); scheduleSave(); } });
+  qs("fw-job").addEventListener("input", (ev) => {
+    if (ev.target.matches("textarea[data-group]")) { autoGrow(ev.target); updateProgress(); scheduleSave(); }
+    else if (ev.target.closest("#assignment-submission-requested-checks-fields")) { persistCurationDraft(); }
+  });
+  qs("fw-job").addEventListener("change", (ev) => {
+    const captureInput = ev.target.closest("[data-capture-input]");
+    if (captureInput) { handleCaptureFiles(captureInput); return; }
+    const checkbox = ev.target.closest("[data-requested-check-field='checked']");
+    if (checkbox) {
+      const row = checkbox.closest("[data-requested-check-row]");
+      row?.querySelectorAll("[data-requested-check-field]").forEach((el) => {
+        if (el !== checkbox) el.disabled = !checkbox.checked;
+      });
+    }
+    if (ev.target.closest("#assignment-submission-requested-checks-fields")) persistCurationDraft();
+  });
   document.querySelectorAll("#fw-job details").forEach((d) => d.addEventListener("toggle", () => d.querySelectorAll("textarea").forEach(autoGrow)));
   window.addEventListener("pagehide", () => { if (assignmentId) saveDraft({ keepalive: true }); });
 }
