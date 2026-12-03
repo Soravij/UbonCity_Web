@@ -32,19 +32,24 @@
   <section class="card">
     <h2 class="section-title" id="fw-title"></h2>
     <div class="bulk-merge-meta" id="fw-meta"></div>
+    <div class="bulk-merge-meta" id="fw-progress"></div>
     <div class="toolbar" style="margin-top:8px">
       <button type="button" class="utility-action" id="fw-back">รายการงาน</button>
       <button type="button" class="utility-action hidden" id="fw-nav">นำทาง</button>
-      <button type="button" class="utility-action" id="fw-brief">ใบสั่งงาน</button>
     </div>
   </section>
-  <section class="card"><h2 class="section-title">สรุปงาน</h2><div id="fw-summary" class="bulk-merge-meta"></div></section>
-  <section class="card"><h2 class="section-title">สิ่งที่ต้องยืนยัน</h2><div id="fw-verify" class="bulk-merge-list" style="margin-top:8px"></div></section>
-  <section class="card"><h2 class="section-title">คำถามที่ต้องถาม</h2><div id="fw-ask" class="bulk-merge-list" style="margin-top:8px"></div></section>
-  <section class="card"><h2 class="section-title">สิ่งที่ต้องถ่าย</h2><div id="fw-capture" class="bulk-merge-list" style="margin-top:8px"></div></section>
+  <details class="card" id="fw-brief-sec"><summary class="section-title">บทสรุปงาน</summary>
+    <div id="fw-summary" class="bulk-merge-meta" style="margin-top:8px"></div>
+    <div id="fw-hints" class="bulk-merge-list" style="margin-top:8px"></div></details>
+  <details class="card" id="fw-verify-sec"><summary class="section-title">สิ่งที่ต้องยืนยัน <span id="fw-verify-count"></span></summary>
+    <div id="fw-verify" class="bulk-merge-list" style="margin-top:8px"></div></details>
+  <details class="card" id="fw-ask-sec"><summary class="section-title">คำถามที่ต้องถาม <span id="fw-ask-count"></span></summary>
+    <div id="fw-ask" class="bulk-merge-list" style="margin-top:8px"></div></details>
+  <details class="card" id="fw-capture-sec"><summary class="section-title">สิ่งที่ต้องถ่าย <span id="fw-capture-count"></span></summary>
+    <div id="fw-capture" class="bulk-merge-list" style="margin-top:8px"></div></details>
   <section class="card">
     <h2 class="section-title">ข้อความเพิ่มเติม</h2>
-    <textarea id="fw-additional" placeholder="บันทึกสิ่งที่เห็นจากหน้างาน"></textarea>
+    <textarea id="fw-additional" placeholder="บันทึกสิ่งที่เห็นจากหน้างาน" rows="2" style="font:inherit;min-height:0;resize:none;overflow:hidden"></textarea>
     <p class="muted" id="fw-draft-status"></p>
   </section>
 </div>

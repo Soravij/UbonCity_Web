@@ -14693,6 +14693,7 @@ app.get("/api/field-work/mine", requireRole("owner", "admin", "user", "freelance
           map_url: item.map_url || "",
           latitude: item.latitude ?? null,
           longitude: item.longitude ?? null,
+          note: row.note || "",
         };
       });
     res.json({ assignments: items });

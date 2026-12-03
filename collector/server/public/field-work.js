@@ -1,5 +1,5 @@
 import { initAuthBox } from "./auth-box.js";
-import { getFieldPackPromptGroups, buildFieldAnswerPayload, answerLookup } from "./field-work-core.js";
+import { getFieldPackPromptGroups, buildFieldAnswerPayload, answerLookup, sanitizeUrl, getPackList } from "./field-work-core.js";
 
 function qs(id) {
   return document.getElementById(id);
@@ -65,9 +65,49 @@ async function loadList() {
 function promptCards(group, prompts, lookup) {
   return prompts.length ? prompts.map((p) => `
     <div class="bulk-merge-card" style="min-width:0;overflow-wrap:anywhere">
-      <div class="bulk-merge-title">${esc(p)}</div>
-      <textarea data-group="${esc(group)}" data-prompt="${esc(p)}" style="margin-top:6px">${esc(lookup.get(`${group}::${p}`) || "")}</textarea>
+      <div class="bulk-merge-title"><span data-check></span>${esc(p)}</div>
+      <textarea data-group="${esc(group)}" data-prompt="${esc(p)}" rows="2" style="margin-top:6px;font:inherit;min-height:0;resize:none;overflow:hidden">${esc(lookup.get(`${group}::${p}`) || "")}</textarea>
     </div>`).join("") : `<p class="muted">ไม่มี</p>`;
+}
+
+function autoGrow(t) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; }
+
+function renderBrief(job, f) {
+  const lat = job.latitude, lng = job.longitude;
+  const rows = [
+    ["สรุปโจทย์", f.editor_summary || f.ai_summary || ""],
+    ["มุมเล่าเรื่อง", f.story_angle || ""],
+    ["หมายเหตุหน้างาน", f.field_notes || ""],
+    ["Hook", f.social_hook || ""],
+    ["แนวทาง Caption", f.social_caption_angle || ""],
+    ["ช็อตที่ควรเน้น", getPackList(f, "social_shot_emphasis", "")],
+    ["ประเด็นที่พูดหน้ากล้อง", getPackList(f, "social_on_camera_points", "")],
+    ["พิกัด", lat != null && lng != null ? `${lat}, ${lng}` : ""],
+    ["กำหนดส่ง", job.due_at ? fmtDate(job.due_at) : ""],
+    ["หมายเหตุผู้มอบหมาย", job.note || ""],
+  ].filter(([, v]) => (Array.isArray(v) ? v.length : String(v).trim()));
+  qs("fw-summary").innerHTML = rows.length ? rows.map(([k, v]) => `<p style="overflow-wrap:anywhere"><strong>${esc(k)}</strong><br>${
+    Array.isArray(v) ? v.map((x) => `• ${esc(x)}`).join("<br>") : esc(v)}</p>`).join("") : `<p class="muted">ยังไม่มีบทสรุปงาน</p>`;
+  const hints = (Array.isArray(f.media_hints) ? f.media_hints : []).filter((h) => Number(h?.selected) === 1 && sanitizeUrl(h?.url));
+  qs("fw-hints").innerHTML = hints.map((h) => {
+    const u = esc(sanitizeUrl(h.url));
+    return `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${esc(h.caption || "")}" loading="lazy" style="width:100%;border-radius:8px"></a>`;
+  }).join("");
+}
+
+function updateProgress() {
+  const count = (group) => {
+    const els = Array.from(document.querySelectorAll("textarea[data-group]")).filter((t) => t.dataset.group === group);
+    els.forEach((t) => { const c = t.closest(".bulk-merge-card")?.querySelector("[data-check]"); if (c) c.textContent = t.value.trim() ? "✓ " : ""; });
+    return { done: els.filter((t) => t.value.trim()).length, total: els.length };
+  };
+  const v = count("verified_answers"), a = count("question_answers");
+  const cap = { done: 0, total: state.groups.mustCapture.length };
+  qs("fw-verify-count").textContent = `${v.done}/${v.total}`;
+  qs("fw-ask-count").textContent = `${a.done}/${a.total}`;
+  qs("fw-capture-count").textContent = `${cap.done}/${cap.total}`;
+  qs("fw-progress").textContent = `ตอบ ${v.done + a.done}/${v.total + a.total} · ถ่าย ${cap.done}/${cap.total}`;
+  return { v, a, cap };
 }
 
 function readPayload() {
@@ -112,8 +152,7 @@ async function loadJob() {
   state.fieldPack = fp?.field_pack || null;
   state.groups = getFieldPackPromptGroups(state.fieldPack);
   const f = state.fieldPack || {};
-  const summary = [f.editor_summary || f.ai_summary || "", f.social_hook ? `ไอเดียเปิดคลิป: ${f.social_hook}` : "", f.social_caption_angle ? `มุมแคปชัน: ${f.social_caption_angle}` : ""].filter(Boolean);
-  qs("fw-summary").innerHTML = summary.length ? summary.map((s) => `<p>${esc(s)}</p>`).join("") : `<p class="muted">ยังไม่มีสรุปงาน</p>`;
+  renderBrief(job, f);
 
   let draft = null;
   try {
@@ -139,6 +178,14 @@ async function loadJob() {
     qs("fw-draft-status").textContent = "ใช้ร่างที่เก็บในเครื่อง กำลังบันทึกขึ้นระบบ";
     scheduleSave();
   }
+  const p = updateProgress();
+  const started = p.v.done + p.a.done > 0 || qs("fw-additional").value.trim();
+  qs("fw-brief-sec").open = !started;
+  if (started) {
+    const first = [["fw-verify-sec", p.v], ["fw-ask-sec", p.a], ["fw-capture-sec", p.cap]].find(([, x]) => x.done < x.total);
+    if (first) qs(first[0]).open = true;
+  }
+  document.querySelectorAll("#fw-job textarea").forEach(autoGrow);
 }
 
 function wire() {
@@ -149,10 +196,8 @@ function wire() {
   });
   qs("fw-back").addEventListener("click", () => { location.href = "/field-work.html"; });
   qs("fw-nav").addEventListener("click", () => { if (state.job?.map_url) window.open(state.job.map_url, "_blank", "noopener"); });
-  qs("fw-brief").addEventListener("click", () => {
-    location.href = `/field-brief.html?id=${Number(state.job?.content_item_id || 0)}&assignment_id=${assignmentId}`;
-  });
-  qs("fw-job").addEventListener("input", (ev) => { if (ev.target.matches("textarea")) scheduleSave(); });
+  qs("fw-job").addEventListener("input", (ev) => { if (ev.target.matches("textarea")) { autoGrow(ev.target); updateProgress(); scheduleSave(); } });
+  document.querySelectorAll("#fw-job details").forEach((d) => d.addEventListener("toggle", () => d.querySelectorAll("textarea").forEach(autoGrow)));
   window.addEventListener("pagehide", () => { if (assignmentId) saveDraft({ keepalive: true }); });
 }
 

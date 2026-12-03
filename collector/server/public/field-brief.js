@@ -471,8 +471,8 @@ function renderHeader() {
   const title = String(item.title || "").trim() || `item #${parsePositiveInt(state.itemId) || parsePositiveInt(state.assignment?.content_item_id) || "-"}`;
   const category = String(item.category || "").trim() || "-";
   const type = String(item.type || "").trim() || "-";
-  const lat = String(item.lat || "").trim();
-  const lng = String(item.lng || "").trim();
+  const lat = String(item.latitude ?? item.lat ?? "").trim();
+  const lng = String(item.longitude ?? item.lng ?? "").trim();
   const locationText = lat && lng ? `${lat}, ${lng}` : "-";
 
   if (qs("brief-title")) qs("brief-title").textContent = title;
