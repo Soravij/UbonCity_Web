@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <!--CH_HEAD-->
+    <script src="/mobile-header.js" defer></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Collector - งานด่วน</title>
     <script src="/theme-bootstrap.js?v=__COLLECTOR_ASSET_VERSION__"></script>
@@ -12,9 +13,11 @@
   </head>
   <body class="quick-add-page">
     <main class="container article-page-shell">
-    <header class="header">
+    <header class="header" data-mobile-header>
       <div class="auth-row">
         <!--CH_BRAND-->
+        <button type="button" id="mobile-menu-toggle" class="utility-action" aria-expanded="false" aria-controls="mobile-menu" aria-label="เมนู">☰</button>
+        <nav id="mobile-menu" aria-label="เมนูมือถือ"></nav>
         <div class="auth-intro">
           <h1>ระบบจัดการคอนเทนต์ UbonCity.com</h1>
           <p id="page-subtitle">งานด่วน — เริ่ม item จากลิงก์แล้วเติมข้อมูล</p>

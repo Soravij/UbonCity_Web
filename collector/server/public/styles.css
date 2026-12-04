@@ -10665,3 +10665,18 @@ select:focus-visible {
   color: #bfdbfe !important;
 }
 
+@media (max-width: 768px) {
+  .header[data-mobile-header] { padding: 10px 12px; }
+  .header[data-mobile-header] .auth-row { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .header[data-mobile-header] #mobile-menu-toggle { margin-left: auto; }
+  .header[data-mobile-header] #mobile-menu { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; }
+  .header[data-mobile-header] .auth-box { flex-basis: 100%; }
+  html.is-authenticated .header[data-mobile-header]:not([data-menu-open]) .auth-box,
+  .header[data-mobile-header]:not([data-menu-open]) #mobile-menu { display: none; }
+}
+@media (min-width: 769px) {
+  #mobile-menu-toggle, #mobile-menu, #mobile-view-link { display: none !important; }
+}
+html:not(.is-authenticated) #mobile-menu-toggle,
+html:not(.is-authenticated) #mobile-menu { display: none !important; }
+
