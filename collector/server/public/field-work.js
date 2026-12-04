@@ -29,6 +29,7 @@ const STATE_LABEL = { assigned: "รอเริ่ม", in_progress: "กำล
 const state = { job: null, fieldPack: null, groups: { mustVerify: [], mustCapture: [], mustAsk: [] }, handoffPackage: null, assets: [], saveTimer: 0, lastSaved: "" };
 const LOCAL_KEY = () => `fw-draft-${assignmentId}`;
 const CURATION_KEY = () => `fw-curation-${assignmentId}`;
+const uploadingSlotKeys = new Set();
 
 function fmtDate(v) { if (!v) return ""; const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("th-TH"); }
 
@@ -244,6 +245,10 @@ async function handleCaptureFiles(input) {
   const files = Array.from(input.files || []);
   if (!files.length) return;
   const slotKey = input.dataset.slotKey || "";
+  if (uploadingSlotKeys.has(slotKey)) {
+    input.value = "";
+    return;
+  }
   const card = input.closest("[data-capture-card]");
   const statusEl = card?.querySelector("[data-capture-status]");
   const index = Number(card?.dataset.captureCard);
@@ -253,6 +258,8 @@ async function handleCaptureFiles(input) {
     input.value = "";
     return;
   }
+  uploadingSlotKeys.add(slotKey);
+  input.disabled = true;
   const syncBatchId = createAssignmentSyncBatchId(assignmentId);
   const fileQueue = files.map((file) => ({ file, slug: slotKey, prompt: item?.item_text || "" }));
   if (statusEl) statusEl.textContent = `กำลังอัป 0/${files.length} · 0%`;
@@ -268,6 +275,8 @@ async function handleCaptureFiles(input) {
   } catch (e) {
     if (statusEl) statusEl.textContent = `อัปโหลดไม่สำเร็จ: ${e.message}`;
   } finally {
+    uploadingSlotKeys.delete(slotKey);
+    input.disabled = false;
     input.value = "";
   }
 }

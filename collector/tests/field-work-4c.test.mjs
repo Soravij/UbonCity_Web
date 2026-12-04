@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const collectorRoot = path.dirname(__dirname);
@@ -184,4 +184,38 @@ test("uploadAssignmentSubmissionFiles copy matches app.js (after setStatus/onPro
     appFn,
     "uploadAssignmentSubmissionFiles: field-work-core.js copy no longer matches app.js (beyond the sanctioned setStatus->onProgress substitution) — update both copies to match",
   );
+});
+
+test("getCurationReturnPayload returns a single-layer {requested_check_returns} shape, or null", async () => {
+  const assignmentId = 4242;
+  const store = new Map();
+  global.localStorage = {
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, v); },
+    removeItem(k) { store.delete(k); },
+  };
+
+  const moduleUrl = `${pathToFileURL(path.join(collectorRoot, "server", "public", "field-work-core.js")).href}?t=${Date.now()}`;
+  const { getCurationReturnPayload } = await import(moduleUrl);
+
+  // No draft and no handoff package means no requested checks at all: must be null, never a
+  // double-wrapped {requested_check_returns: {requested_check_returns: ...}} or {requested_check_returns: null}.
+  assert.equal(getCurationReturnPayload(assignmentId, null), null);
+
+  const handoffPackage = {
+    requested_checks: {
+      groups: [
+        {
+          group_key: "cta_contact",
+          group_label: "CTA",
+          checks: [{ key: "phone", label: "โทรศัพท์", answer_type: "text" }],
+        },
+      ],
+    },
+  };
+  const result = getCurationReturnPayload(assignmentId, handoffPackage);
+  assert.ok(result && typeof result === "object");
+  assert.deepEqual(Object.keys(result), ["requested_check_returns"]);
+  assert.ok(Object.prototype.hasOwnProperty.call(result.requested_check_returns, "cta_contact.phone"));
+  assert.equal(result.requested_check_returns.requested_check_returns, undefined);
 });

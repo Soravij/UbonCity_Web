@@ -549,12 +549,13 @@ export function buildAssignmentRequestedCheckReturnSectionHtml(assignment = null
   }).join("");
 }
 
-export function getCurationReturnPayload(assignmentId) {
+export function getCurationReturnPayload(assignmentId, handoffPackage) {
   let draft = null;
   try {
     draft = JSON.parse(localStorage.getItem(`fw-curation-${assignmentId}`) || "null");
   } catch {}
-  return { requested_check_returns: buildAssignmentRequestedCheckReturnPayloadFromDraft(draft) };
+  const normalized = normalizeAssignmentRequestedCheckReturnDraft(draft, handoffPackage);
+  return buildAssignmentRequestedCheckReturnPayloadFromDraft(normalized);
 }
 
 // --- Capture / upload slot helpers — copied verbatim from app.js. ---
