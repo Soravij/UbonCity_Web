@@ -11,6 +11,9 @@ import {
   createAssignmentSyncBatchId,
   uploadAssignmentSubmissionFiles,
   getAssignmentAssetSlotTypeKeyFromAsset,
+  getCurationReturnPayload,
+  FIELD_WORK_SUBMITTABLE_STATES,
+  buildFieldWorkSubmitBody,
 } from "./field-work-core.js";
 
 function qs(id) {
@@ -30,6 +33,9 @@ const state = { job: null, fieldPack: null, groups: { mustVerify: [], mustCaptur
 const LOCAL_KEY = () => `fw-draft-${assignmentId}`;
 const CURATION_KEY = () => `fw-curation-${assignmentId}`;
 const uploadingSlotKeys = new Set();
+let submitting = false;
+let submitted = false;
+let submitBtn = null;
 
 function fmtDate(v) { if (!v) return ""; const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("th-TH"); }
 
@@ -308,6 +314,7 @@ function writeLocal(payload, synced) {
   try { localStorage.setItem(LOCAL_KEY(), JSON.stringify({ at: Date.now(), synced, payload })); } catch {}
 }
 async function saveDraft(opts = {}) {
+  if (submitted) return;
   const payload = readPayload();
   const text = JSON.stringify(payload);
   if (text === state.lastSaved) return;
@@ -321,7 +328,45 @@ async function saveDraft(opts = {}) {
     qs("fw-draft-status").textContent = `ยังบันทึกขึ้นระบบไม่ได้ (เก็บไว้ในเครื่องแล้ว): ${e.message}`;
   }
 }
-function scheduleSave() { clearTimeout(state.saveTimer); state.saveTimer = setTimeout(saveDraft, 1000); }
+function scheduleSave() { if (submitted) return; clearTimeout(state.saveTimer); state.saveTimer = setTimeout(saveDraft, 1000); }
+
+async function submitWork() {
+  if (submitting || submitted) return;
+  submitting = true;
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    const p = updateProgress();
+    const answered = p.v.done + p.a.done;
+    const answeredTotal = p.v.total + p.a.total;
+    if (answered < answeredTotal || p.cap.done < p.cap.total) {
+      setBanner(`ยังตอบ/ถ่ายไม่ครบ (ตอบ ${answered}/${answeredTotal} · ถ่าย ${p.cap.done}/${p.cap.total})`, "error");
+      return;
+    }
+    if (!confirm("ส่งงานแล้วจะแก้ไม่ได้ จนกว่าจะถูกส่งกลับมาให้แก้ ยืนยันส่ง?")) return;
+    clearTimeout(state.saveTimer);
+    await saveDraft();
+    await refreshAssets();
+    const { body, error } = buildFieldWorkSubmitBody({
+      jobState: state.job.state,
+      articlePayload: readPayload(),
+      assets: state.assets,
+      mustCapture: state.groups.mustCapture,
+      curation: getCurationReturnPayload(assignmentId, state.handoffPackage),
+    });
+    if (error) { setBanner(error, "error"); return; }
+    await api(`/api/assignments/${assignmentId}/submissions`, { method: "POST", body: JSON.stringify(body) });
+    submitted = true;
+    localStorage.removeItem(LOCAL_KEY());
+    localStorage.removeItem(CURATION_KEY());
+    setBanner("ส่งงานแล้ว", "success");
+    location.href = "/field-work.html";
+  } catch (e) {
+    setBanner(e?.message || "ส่งงานไม่สำเร็จ", "error");
+  } finally {
+    submitting = false;
+    if (!submitted && submitBtn) submitBtn.disabled = false;
+  }
+}
 
 async function loadJob() {
   qs("fw-job").classList.remove("hidden");
@@ -332,6 +377,7 @@ async function loadJob() {
   qs("fw-title").textContent = job.item_title || `#${job.content_item_id}`;
   qs("fw-meta").textContent = [STATE_LABEL[job.state] || job.state, job.item_category, job.due_at ? `ส่ง ${fmtDate(job.due_at)}` : ""].filter(Boolean).join(" · ");
   qs("fw-nav").classList.toggle("hidden", !job.map_url);
+  qs("fw-submit")?.classList.toggle("hidden", !FIELD_WORK_SUBMITTABLE_STATES.includes(job.state));
 
   const fp = await api(`/api/items/${Number(job.content_item_id)}/field-pack/current`);
   state.fieldPack = fp?.field_pack || null;
@@ -383,6 +429,8 @@ function wire() {
   });
   qs("fw-back").addEventListener("click", () => { location.href = "/field-work.html"; });
   qs("fw-nav").addEventListener("click", () => { if (state.job?.map_url) window.open(state.job.map_url, "_blank", "noopener"); });
+  submitBtn = qs("fw-submit");
+  submitBtn?.addEventListener("click", submitWork);
   qs("fw-job").addEventListener("input", (ev) => {
     if (ev.target.matches("textarea[data-group]")) { autoGrow(ev.target); updateProgress(); scheduleSave(); }
     else if (ev.target.closest("#assignment-submission-requested-checks-fields")) { persistCurationDraft(); }
@@ -400,7 +448,7 @@ function wire() {
     if (ev.target.closest("#assignment-submission-requested-checks-fields")) persistCurationDraft();
   });
   document.querySelectorAll("#fw-job details").forEach((d) => d.addEventListener("toggle", () => d.querySelectorAll("textarea").forEach(autoGrow)));
-  window.addEventListener("pagehide", () => { if (assignmentId) saveDraft({ keepalive: true }); });
+  window.addEventListener("pagehide", () => { if (submitted) return; if (assignmentId) saveDraft({ keepalive: true }); });
 }
 
 (async () => {

@@ -710,6 +710,25 @@ export function buildAssignmentSubmissionMediaPayload(uploadedAssets = [], captu
   };
 }
 
+export const FIELD_WORK_SUBMITTABLE_STATES = ["assigned", "in_progress", "revision_requested"];
+
+export function buildFieldWorkSubmitBody({ jobState, articlePayload, assets, mustCapture, curation }) {
+  if (!FIELD_WORK_SUBMITTABLE_STATES.includes(jobState)) return { error: "งานนี้ไม่อยู่ในสถานะที่ส่งได้" };
+  if (!String(articlePayload?.additional_text || "").trim()) return { error: "กรุณากรอกข้อความเพิ่มเติม" };
+  const list = Array.isArray(assets) ? assets : [];
+  if (!list.length) return { error: "ต้องแนบรูปหรือวิดีโออย่างน้อย 1 ไฟล์" };
+  const media = buildAssignmentSubmissionMediaPayload(list, mustCapture);
+  const ids = new Set((media?.assets || []).map((a) => String(a.id)));
+  if (list.some((a) => !ids.has(String(a.id)))) return { error: "รายการไฟล์ไม่ครบ ยกเลิกการส่งเพื่อกันไฟล์หาย" };
+  const body = {
+    action: jobState === "revision_requested" ? "resubmit" : "submit",
+    article_payload_json: articlePayload,
+    media_payload_json: media,
+  };
+  if (curation) body.field_return_payload_json = curation;
+  return { body };
+}
+
 // --- Network helper, relocated verbatim from field-work.js so the upload helper below (also
 // copied from app.js) can call a bare `api(...)` the same way the app.js original does. ---
 
