@@ -237,14 +237,17 @@ function updateCaptureCount() {
 }
 
 async function refreshAssets() {
+  let ok = true;
   try {
     const rows = await api(`/api/assets?assignment_id=${assignmentId}`);
     state.assets = Array.isArray(rows) ? rows : [];
   } catch {
     state.assets = state.assets || [];
+    ok = false;
   }
   renderCaptureThumbs();
   updateCaptureCount();
+  return ok;
 }
 
 async function handleCaptureFiles(input) {
@@ -328,7 +331,7 @@ async function saveDraft(opts = {}) {
     qs("fw-draft-status").textContent = `ยังบันทึกขึ้นระบบไม่ได้ (เก็บไว้ในเครื่องแล้ว): ${e.message}`;
   }
 }
-function scheduleSave() { if (submitted) return; clearTimeout(state.saveTimer); state.saveTimer = setTimeout(saveDraft, 1000); }
+function scheduleSave() { if (submitted || submitting) return; clearTimeout(state.saveTimer); state.saveTimer = setTimeout(saveDraft, 1000); }
 
 async function submitWork() {
   if (submitting || submitted) return;
@@ -345,7 +348,10 @@ async function submitWork() {
     if (!confirm("ส่งงานแล้วจะแก้ไม่ได้ จนกว่าจะถูกส่งกลับมาให้แก้ ยืนยันส่ง?")) return;
     clearTimeout(state.saveTimer);
     await saveDraft();
-    await refreshAssets();
+    if (!(await refreshAssets())) {
+      setBanner("โหลดรายการไฟล์ไม่สำเร็จ กรุณาลองส่งใหม่อีกครั้ง", "error");
+      return;
+    }
     const { body, error } = buildFieldWorkSubmitBody({
       jobState: state.job.state,
       articlePayload: readPayload(),
