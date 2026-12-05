@@ -5,8 +5,7 @@
     return sessionStorage.getItem("collector_token") || localStorage.getItem("collector_token") || "";
   }
   function tabBlocks() {
-    var tab = new URLSearchParams(location.search).get("tab");
-    return !!tab && tab !== "home";
+    return new URLSearchParams(location.search).get("tab") === "work";
   }
   var forced = false;
   try { forced = localStorage.getItem(KEY) === "1"; } catch (e) {}
