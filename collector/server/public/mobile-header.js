@@ -16,9 +16,11 @@
   placeTheme();
   document.addEventListener("DOMContentLoaded", placeTheme);
   window.addEventListener("load", placeTheme);
+  window.addEventListener("resize", placeTheme);
   function makeButton(label, href, before) {
     var b = document.createElement("button");
     b.type = "button";
+    b.className = "utility-action";
     b.textContent = label;
     b.addEventListener("click", function () { if (before) before(); location.href = href; });
     return b;

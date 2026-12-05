@@ -10667,7 +10667,8 @@ select:focus-visible {
 
 @media (max-width: 1024px) {
   .header[data-mobile-header],
-  html.is-authenticated .header[data-mobile-header] { padding: 10px 12px; }
+  html.is-authenticated .header[data-mobile-header],
+  body:not(.is-authenticated) .header[data-mobile-header] { padding: 10px 12px; }
   .header[data-mobile-header] .auth-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; }
   .header[data-mobile-header] .auth-intro { display: contents; }
   .header[data-mobile-header] .brand-lockup { order: 1; flex: 0 0 auto; width: auto; margin: 0; }
@@ -10678,7 +10679,8 @@ select:focus-visible {
   .header[data-mobile-header] #mobile-page-title { display: block; font-size: 13px; font-weight: 400; opacity: .75; margin-top: 2px; }
   html .header[data-mobile-header] #theme-mode-control { position: static; transform: none; order: 3; }
   .header[data-mobile-header] #mobile-menu-toggle { order: 4; margin-left: 0; min-width: 44px; min-height: 44px; font-size: 20px; }
-  .header[data-mobile-header] .auth-intro > p.muted { order: 5; flex-basis: 100%; margin: 4px 0 0; padding-top: 10px; border-top: 1px solid var(--line); text-align: left; }
+  .header[data-mobile-header] .auth-intro > p.muted { order: 5; flex-basis: 100%; margin: 0; text-align: left; }
+  html.is-authenticated .header[data-mobile-header] .auth-intro > p.muted { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
   .header[data-mobile-header] #mobile-menu { order: 6; flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; }
   .header[data-mobile-header] #mobile-menu > button { width: 100%; min-height: 44px; text-align: left; font-size: 15px; }
   .header[data-mobile-header] .auth-box { order: 7; flex-basis: 100%; }
