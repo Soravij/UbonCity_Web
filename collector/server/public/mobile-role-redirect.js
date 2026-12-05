@@ -1,6 +1,8 @@
 (function () {
+  function dbg(m) { try { console.info("[mobile-redirect]", m, location.href); } catch (e) {} }
   var KEY = "ubon_force_desktop";
-  if (!(window.matchMedia && window.matchMedia("(max-width: 768px)").matches)) return;
+  dbg("loaded width=" + window.innerWidth);
+  if (!(window.matchMedia && window.matchMedia("(max-width: 768px)").matches)) { dbg("exit: not mobile"); return; }
   function readToken() {
     return sessionStorage.getItem("collector_token") || localStorage.getItem("collector_token") || "";
   }
@@ -10,6 +12,7 @@
   var forced = false;
   try { forced = localStorage.getItem(KEY) === "1"; } catch (e) {}
   if (forced) {
+    dbg("exit: forced desktop");
     document.addEventListener("DOMContentLoaded", function () {
       var link = document.getElementById("mobile-view-link");
       if (!link) return;
@@ -19,23 +22,26 @@
     return;
   }
   var path = location.pathname;
-  if (path !== "/" && path !== "/freelance-home.html") return;
-  if (tabBlocks()) return;
+  if (path !== "/" && path !== "/freelance-home.html") { dbg("exit: path " + path); return; }
+  if (tabBlocks()) { dbg("exit: tab=work"); return; }
   function check(token) {
+    dbg("check: fetching /api/auth/me");
     fetch("/api/auth/me", { headers: { Authorization: "Bearer " + token } })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) { dbg("me status " + r.status); return r.ok ? r.json() : null; })
       .then(function (d) {
         var role = d && d.user && d.user.role;
+        dbg("role=" + role + " tabBlocks=" + tabBlocks());
         if ((role === "user" || role === "freelance") && !tabBlocks()) location.replace("/field-work.html");
       })
-      .catch(function () {});
+      .catch(function (e) { dbg("fetch error " + (e && e.message)); });
   }
   var token = readToken();
-  if (token) { check(token); return; }
+  if (token) { dbg("token present"); check(token); return; }
+  dbg("no token: polling");
   var tries = 0;
   var timer = setInterval(function () {
     var t = readToken();
-    if (t) { clearInterval(timer); check(t); }
-    else if (++tries >= 600) clearInterval(timer);
+    if (t) { clearInterval(timer); dbg("token appeared after " + tries + "s"); check(t); }
+    else if (++tries >= 600) { clearInterval(timer); dbg("polling stopped"); }
   }, 1000);
 })();
