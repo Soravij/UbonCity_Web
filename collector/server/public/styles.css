@@ -10675,7 +10675,7 @@ select:focus-visible {
   .header[data-mobile-header]:not([data-menu-open]) #mobile-menu { display: none; }
 }
 @media (min-width: 769px) {
-  #mobile-menu-toggle, #mobile-menu, #mobile-view-link { display: none !important; }
+  #mobile-menu-toggle, #mobile-menu { display: none !important; }
 }
 html:not(.is-authenticated) #mobile-menu-toggle,
 html:not(.is-authenticated) #mobile-menu { display: none !important; }

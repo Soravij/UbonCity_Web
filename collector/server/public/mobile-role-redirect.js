@@ -1,8 +1,9 @@
 (function () {
   function dbg(m) { try { console.info("[mobile-redirect]", m, location.href); } catch (e) {} }
   var KEY = "ubon_force_desktop";
-  dbg("loaded width=" + window.innerWidth);
-  if (!(window.matchMedia && window.matchMedia("(max-width: 768px)").matches)) { dbg("exit: not mobile"); return; }
+  var shortSide = Math.min(window.screen.width || 9999, window.screen.height || 9999);
+  dbg("loaded inner=" + window.innerWidth + " screenShort=" + shortSide);
+  if (!(shortSide < 768)) { dbg("exit: not mobile"); return; }
   function readToken() {
     return sessionStorage.getItem("collector_token") || localStorage.getItem("collector_token") || "";
   }
@@ -22,7 +23,7 @@
     return;
   }
   var path = location.pathname;
-  if (path !== "/" && path !== "/freelance-home.html") { dbg("exit: path " + path); return; }
+  if (path !== "/" && path !== "/freelance-home.html" && path !== "/place.html") { dbg("exit: path " + path); return; }
   if (tabBlocks()) { dbg("exit: tab=work"); return; }
   function check(token) {
     dbg("check: fetching /api/auth/me");
