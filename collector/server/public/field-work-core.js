@@ -714,7 +714,7 @@ export const FIELD_WORK_SUBMITTABLE_STATES = ["assigned", "in_progress", "revisi
 
 export function buildFieldWorkSubmitBody({ jobState, articlePayload, assets, mustCapture, curation }) {
   if (!FIELD_WORK_SUBMITTABLE_STATES.includes(jobState)) return { error: "งานนี้ไม่อยู่ในสถานะที่ส่งได้" };
-  if (!String(articlePayload?.additional_text || "").trim()) return { error: "กรุณากรอกข้อความเพิ่มเติม" };
+  if (!String(articlePayload?.additional_text || "").trim()) return { error: "กรุณากรอกเนื้อหาเพิ่มเติมเกี่ยวกับสถานที่" };
   const list = Array.isArray(assets) ? assets : [];
   if (!list.length) return { error: "ต้องแนบรูปหรือวิดีโออย่างน้อย 1 ไฟล์" };
   const media = buildAssignmentSubmissionMediaPayload(list, mustCapture);
