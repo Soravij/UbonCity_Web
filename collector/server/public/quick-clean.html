@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <!--CH_HEAD-->
+    <script src="/mobile-header.js" defer></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Collector - คัดข้อมูล (มือถือ)</title>
+    <script src="/theme-bootstrap.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+    <link rel="stylesheet" href="/styles.css?v=__COLLECTOR_ASSET_VERSION__" />
+    <!--CH_HEAD_CSS-->
+    <script defer src="/theme-control.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+  </head>
+  <body class="quick-clean-page">
+    <main class="container article-page-shell">
+    <header class="header" data-mobile-header>
+      <div class="auth-row">
+        <!--CH_BRAND-->
+        <button type="button" id="mobile-menu-toggle" class="utility-action" aria-expanded="false" aria-controls="mobile-menu" aria-label="เมนู">☰</button>
+        <nav id="mobile-menu" aria-label="เมนูมือถือ"></nav>
+        <div class="auth-intro">
+          <h1><span id="header-system-name">ระบบจัดการคอนเทนต์</span> <span id="header-site-name">UbonCity.com</span><small id="mobile-page-title">คลีนด่วน</small></h1>
+          <p id="page-subtitle">คัดข้อมูล — เลือกรูปและข้อมูลส่งให้ Agent</p>
+          <!--CH_AUTH-->
+          <p class="muted" id="qc-auth-status"></p>
+        </div>
+      </div>
+      <div class="result-banner hidden" id="qc-status" role="status" aria-live="polite"></div>
+    </header>
+<section class="card">
+  <h2 class="section-title" id="qc-title"></h2>
+  <div class="bulk-merge-meta" id="qc-meta"></div>
+  <div class="toolbar" style="margin-top:8px">
+    <button type="button" class="utility-action" id="qc-back-quick">เติมลิงก์</button>
+    <button type="button" class="utility-action" id="qc-open-full">หน้า clean เต็ม</button>
+  </div>
+  <div id="qc-claim" style="margin-top:8px"></div>
+</section>
+<section class="card">
+  <h2 class="section-title">รูปอ้างอิง <span class="muted" id="qc-img-count"></span></h2>
+  <div class="bulk-merge-list" id="qc-images" style="margin-top:8px;grid-template-columns:repeat(auto-fill,minmax(140px,1fr))"></div>
+</section>
+<section class="card">
+  <h2 class="section-title">ข้อมูลส่งให้ Agent <span class="muted" id="qc-ev-count"></span></h2>
+  <div class="toolbar" style="margin-top:8px">
+    <button type="button" class="utility-action" id="qc-select-all">เลือกทั้งหมด</button>
+  </div>
+  <div class="bulk-merge-list" id="qc-evidence" style="margin-top:8px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))"></div>
+</section>
+<section class="card">
+  <div id="qc-guard" class="muted"></div>
+  <div class="toolbar" style="margin-top:8px">
+    <button type="button" class="primary" id="qc-run">ส่งให้ Agent ทำ field pack</button>
+    <button type="button" class="primary hidden" id="qc-start-field">ไปทำงานหน้างาน</button>
+    <button type="button" class="utility-action hidden" id="qc-open-editor">ไปหน้าตรวจแก้เนื้อหา</button>
+  </div>
+  <div class="result-banner hidden" id="qc-run-status" role="status" aria-live="polite"></div>
+</section>
+<script type="module" src="/quick-clean.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+    </main>
+  </body>
+</html>

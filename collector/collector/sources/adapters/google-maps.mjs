@@ -625,6 +625,49 @@ export async function resolveTextQueryLocation(textQuery, apiKey) {
   return { lat, lng };
 }
 
+export async function lookupPlaceByTextNear(textQuery, near, apiKey) {
+  const key = String(apiKey || process.env.GOOGLE_MAPS_API_KEY || "").trim();
+  const query = String(textQuery || "").trim();
+  if (!key || !query) return null;
+  const hasNear = near && Number.isFinite(near.lat) && Number.isFinite(near.lng);
+  const body = { textQuery: query, maxResultCount: 1, languageCode: "th", regionCode: "TH" };
+  if (hasNear) {
+    body.locationBias = { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 2000 } };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  let data = null;
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "places.id,places.location,places.displayName,places.googleMapsUri",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    data = await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+  const p = data?.places?.[0];
+  const id = String(p?.id || "").trim();
+  const lat = Number(p?.location?.latitude);
+  const lng = Number(p?.location?.longitude);
+  if (!id || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (hasNear && haversineMeters(near.lat, near.lng, lat, lng) > 3000) return null;
+  return {
+    place_id: id, lat, lng,
+    name: String(p?.displayName?.text || "").trim(),
+    maps_uri: String(p?.googleMapsUri || "").trim(),
+  };
+}
+
 const SHORT_LINK_ALLOWED_HOSTS = new Set(["maps.app.goo.gl", "goo.gl", "www.google.com", "google.com", "maps.google.com"]);
 
 export async function resolveMapsShortLink(rawUrl) {

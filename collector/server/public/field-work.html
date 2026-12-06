@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <!--CH_HEAD-->
+    <script src="/mobile-header.js" defer></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Collector - งานภาคสนาม</title>
+    <script src="/theme-bootstrap.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+    <link rel="stylesheet" href="/styles.css?v=__COLLECTOR_ASSET_VERSION__" />
+    <!--CH_HEAD_CSS-->
+    <script defer src="/theme-control.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+  </head>
+  <body class="field-work-page">
+    <main class="container article-page-shell">
+    <header class="header" data-mobile-header>
+      <div class="auth-row">
+        <!--CH_BRAND-->
+        <button type="button" id="mobile-menu-toggle" class="utility-action" aria-expanded="false" aria-controls="mobile-menu" aria-label="เมนู">☰</button>
+        <nav id="mobile-menu" aria-label="เมนูมือถือ"></nav>
+        <div class="auth-intro">
+          <h1><span id="header-system-name">ระบบจัดการคอนเทนต์</span> <span id="header-site-name">UbonCity.com</span><small id="mobile-page-title">งานของฉัน</small></h1>
+          <p id="page-subtitle">งานภาคสนาม — อ่านใบสั่งงาน ตอบ และส่งงานจากหน้างาน</p>
+          <!--CH_AUTH-->
+          <p class="muted" id="fw-auth-status"></p>
+        </div>
+      </div>
+      <div class="result-banner hidden" id="fw-status" role="status" aria-live="polite"></div>
+    </header>
+<section class="card hidden" id="fw-list-section">
+  <h2 class="section-title">งานของฉัน</h2>
+  <div class="bulk-merge-list" id="fw-list" style="margin-top:8px"></div>
+</section>
+<div id="fw-job" class="hidden">
+  <section class="card">
+    <h2 class="section-title" id="fw-title"></h2>
+    <div class="bulk-merge-meta" id="fw-meta"></div>
+    <div class="bulk-merge-meta" id="fw-progress"></div>
+    <div class="toolbar" style="margin-top:8px">
+      <button type="button" class="primary hidden" id="fw-submit">ส่งงาน</button>
+    </div>
+    <div class="toolbar" style="margin-top:8px">
+      <button type="button" class="utility-action" id="fw-back">รายการงาน</button>
+      <button type="button" class="utility-action hidden" id="fw-nav">นำทาง</button>
+    </div>
+  </section>
+  <details class="card" id="fw-brief-sec"><summary class="section-title">บทสรุปงาน</summary>
+    <div id="fw-summary" class="bulk-merge-meta" style="margin-top:8px"></div>
+    <div id="fw-hints" class="bulk-merge-list" style="margin-top:8px"></div></details>
+  <details class="card" id="fw-verify-sec"><summary class="section-title">สิ่งที่ต้องยืนยัน <span id="fw-verify-count"></span></summary>
+    <div id="fw-verify" class="bulk-merge-list" style="margin-top:8px"></div></details>
+  <details class="card" id="fw-ask-sec"><summary class="section-title">คำถามที่ต้องถาม <span id="fw-ask-count"></span></summary>
+    <div id="fw-ask" class="bulk-merge-list" style="margin-top:8px"></div></details>
+  <details class="card" id="fw-capture-sec"><summary class="section-title">สิ่งที่ต้องถ่าย <span id="fw-capture-count"></span></summary>
+    <div id="fw-capture" class="bulk-merge-list" style="margin-top:8px"></div></details>
+  <details class="card" id="fw-curation-sec"><summary class="section-title">Curation <span id="fw-curation-count"></span></summary>
+    <div id="assignment-submission-requested-checks-fields" class="assignment-brief-grid" style="margin-top:8px"></div></details>
+  <section class="card">
+    <h2 class="section-title">เนื้อหาเพิ่มเติมเกี่ยวกับสถานที่</h2>
+    <textarea id="fw-additional" placeholder="สรุปข้อมูลเพิ่มเติมจากหน้างานหรือหมายเหตุประกอบไฟล์" rows="2" style="font:inherit;min-height:0;resize:none;overflow:hidden"></textarea>
+    <p class="muted" id="fw-draft-status"></p>
+  </section>
+</div>
+<script type="module" src="/field-work.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+    </main>
+  </body>
+</html>

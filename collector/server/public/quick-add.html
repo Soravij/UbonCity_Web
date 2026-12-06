@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <!--CH_HEAD-->
+    <script src="/mobile-header.js" defer></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Collector - งานด่วน</title>
+    <script src="/theme-bootstrap.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+    <link rel="stylesheet" href="/styles.css?v=__COLLECTOR_ASSET_VERSION__" />
+    <!--CH_HEAD_CSS-->
+    <script defer src="/theme-control.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+  </head>
+  <body class="quick-add-page">
+    <main class="container article-page-shell">
+    <header class="header" data-mobile-header>
+      <div class="auth-row">
+        <!--CH_BRAND-->
+        <button type="button" id="mobile-menu-toggle" class="utility-action" aria-expanded="false" aria-controls="mobile-menu" aria-label="เมนู">☰</button>
+        <nav id="mobile-menu" aria-label="เมนูมือถือ"></nav>
+        <div class="auth-intro">
+          <h1><span id="header-system-name">ระบบจัดการคอนเทนต์</span> <span id="header-site-name">UbonCity.com</span><small id="mobile-page-title">เพิ่มด่วน</small></h1>
+          <p id="page-subtitle">งานด่วน — เริ่ม item จากลิงก์แล้วเติมข้อมูล</p>
+          <!--CH_AUTH-->
+          <p class="muted" id="qa-auth-status"></p>
+        </div>
+      </div>
+      <div class="result-banner hidden" id="qa-status" role="status" aria-live="polite"></div>
+    </header>
+<section class="card" id="qa-start-section">
+  <h2 class="section-title">เริ่ม item</h2>
+  <label>ลิงก์ Google Maps หรือลิงก์อื่น</label>
+  <input id="qa-url" inputmode="url" placeholder="วางลิงก์ที่นี่" />
+  <div class="toolbar" style="margin-top:8px"><button type="button" class="primary" id="btn-qa-collect">ดึงข้อมูล</button></div>
+  <details class="raw-json-toggle">
+    <summary>กรอกเอง</summary>
+    <div class="grid">
+      <div><label>ชื่อสถานที่</label><input id="qa-m-title" /></div>
+      <div><label>หมวดหมู่</label>
+        <select id="qa-m-category">
+          <option value="attractions">Attractions</option><option value="activities">Activities</option>
+          <option value="hotels">Hotels</option><option value="cafes">Cafes</option>
+          <option value="restaurants">Restaurants</option><option value="transport">Transport</option>
+        </select></div>
+      <div><label>ละติจูด</label><input id="qa-m-lat" inputmode="decimal" /></div>
+      <div><label>ลองจิจูด</label><input id="qa-m-lng" inputmode="decimal" /></div>
+      <div style="grid-column: 1 / -1;">
+        <label>หรือวางลิงก์หมุด / พิกัด "lat,lng"</label>
+        <input id="qa-m-coord-src" inputmode="url" placeholder="ลิงก์ Share จาก Maps หรือ 15.28,104.88" />
+        <div class="toolbar" style="margin-top:8px">
+          <button type="button" class="utility-action" id="btn-qa-coord-resolve">แปลงเป็นพิกัด</button>
+          <button type="button" class="utility-action" id="btn-qa-gps">ใช้ตำแหน่งปัจจุบัน</button>
+        </div>
+      </div>
+      <div style="grid-column: 1 / -1;"><label>คำอธิบาย</label><textarea id="qa-m-desc"></textarea></div>
+    </div>
+    <div class="toolbar" style="margin-top:8px"><button type="button" class="primary" id="btn-qa-manual">สร้างจากข้อมูลที่กรอก</button></div>
+  </details>
+  <details class="raw-json-toggle" id="qa-existing">
+    <summary>เปิด item เดิม (รายการเดียวกับตาราง raw)</summary>
+    <input id="qa-search" placeholder="ค้นหา ชื่อ / #id / หมวด" style="margin-top:8px" />
+    <div class="bulk-merge-list" id="qa-existing-list" style="margin-top:8px"></div>
+  </details>
+  <div id="qa-preview"></div>
+</section>
+<section class="card hidden" id="qa-item-section">
+  <h2 class="section-title" id="qa-item-title"></h2>
+  <label>เติมลิงก์เข้า item นี้</label>
+  <input id="qa-attach-url" inputmode="url" placeholder="วางลิงก์จาก Google / Facebook / เว็บ" />
+  <div class="toolbar" style="margin-top:8px">
+    <button type="button" class="primary" id="btn-qa-attach">เพิ่มลิงก์</button>
+    <button type="button" class="utility-action" id="qa-open-clean">เปิดหน้า clean</button>
+    <button type="button" class="utility-action" id="btn-qa-reset">เริ่ม item ใหม่</button>
+  </div>
+  <div id="qa-attach-preview"></div>
+  <div class="bulk-merge-list" id="qa-attached-list"></div>
+</section>
+<script type="module" src="/quick-add.js?v=__COLLECTOR_ASSET_VERSION__"></script>
+    </main>
+  </body>
+</html>

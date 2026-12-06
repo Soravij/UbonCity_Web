@@ -4,6 +4,53 @@ import path from "node:path";
 import { dedupeMediaUrls, normalizeMediaUrl } from "../media.mjs";
 import { normalizeRawItem } from "../normalize.mjs";
 import { resolvePaths } from "../../../config/paths.mjs";
+import { resolveMapsShortLink, lookupPlaceByTextNear } from "./google-maps.mjs";
+
+const GOOGLE_REDIRECT_HOST_RE = /^(?:www\.)?google\.[a-z.]+$/i;
+export function unwrapGoogleRedirectUrl(value) {
+  const text = String(value || "").trim();
+  if (!text) return text;
+  let parsed;
+  try { parsed = new URL(text); } catch { return text; }
+  if (!GOOGLE_REDIRECT_HOST_RE.test(parsed.hostname) || parsed.pathname !== "/url") return text;
+  const target = parsed.searchParams.get("q") || parsed.searchParams.get("url") || "";
+  try {
+    const inner = new URL(target);
+    return /^https?:$/i.test(inner.protocol) ? inner.toString() : text;
+  } catch { return text; }
+}
+
+export function unwrapManualRowUrls(row = {}) {
+  let next = row;
+  for (const key of ["source_url", "url", "website_url"]) {
+    if (next[key]) next = { ...next, [key]: unwrapGoogleRedirectUrl(next[key]) };
+  }
+  return next;
+}
+
+export function extractStaticMapCenter(imageUrl) {
+  const text = toText(imageUrl).replace(/&amp;/g, "&");
+  let parsed;
+  try { parsed = new URL(text); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  if (!(host === "maps.google.com" || host.endsWith(".google.com") || host === "google.com")) return null;
+  if (!/\/maps\/api\/staticmap/i.test(parsed.pathname)) return null;
+  const m = String(parsed.searchParams.get("center") || "").match(/^([-+]?\d+(?:\.\d+)?),\s*([-+]?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1]); const lng = Number(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (lat === 0 && lng === 0) return null;
+  return { lat, lng };
+}
+
+const PLUS_CODE_PREFIX_RE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{0,3}\s+/i;
+export function cleanGoogleMapsPlaceTitle(value) {
+  const text = toText(value);
+  if (!PLUS_CODE_PREFIX_RE.test(text)) return text;
+  const stripped = text.replace(PLUS_CODE_PREFIX_RE, "").trim();
+  const head = stripped.split(",")[0].trim();
+  return head || stripped || text;
+}
 
 const FETCH_TIMEOUT_MS = 8000;
 const ENRICH_ROW_TIMEOUT_MS = Math.max(
@@ -233,7 +280,7 @@ function extractGoogleMapsPlaceTitle(value) {
     if (!isRecognizedGoogleMapsUrl(parsed.toString())) return "";
     const match = String(parsed.pathname || "").match(/\/maps\/place\/([^/?#]+)/i);
     if (!match?.[1]) return "";
-    return safeDecodeURIComponent(String(match[1]).replace(/\+/g, " ")).trim();
+    return cleanGoogleMapsPlaceTitle(safeDecodeURIComponent(String(match[1]).replace(/\+/g, " ")).trim());
   } catch {
     return "";
   }
@@ -1719,7 +1766,10 @@ function resolveDomainMetadata(html, finalUrl, sourceUrl, options = {}) {
   if (host.includes("wongnai.com")) return extractWongnaiEnrichment(html, finalUrl, generic, options);
   if (WIKIPEDIA_HOST_RE.test(host)) return extractWikipediaEnrichment(generic, finalUrl, options.wikipediaPage);
   if (isRecognizedGoogleMapsUrl(finalUrl || sourceUrl) || isRecognizedGoogleMapsUrl(sourceUrl)) {
-    return extractGoogleMapsLinkEnrichment(finalUrl || sourceUrl, generic);
+    return {
+      ...extractGoogleMapsLinkEnrichment(finalUrl || sourceUrl, generic),
+      static_map_center: extractStaticMapCenter(extractMetaContent(html, "og:image", "property")),
+    };
   }
   if (host.includes("facebook.com") || host.includes("fb.com")) return extractFacebookEnrichment(html, generic);
   if (host.includes("tiktok.com")) return extractTikTokEnrichment(html, generic);
@@ -1879,6 +1929,7 @@ function buildManualFallbackRow(row = {}, errorMessage = "", manualUrlDetails = 
 
 async function enrichManualRow(row = {}) {
   try {
+    row = unwrapManualRowUrls(row);
     const sourceUrl = toText(row.source_url || row.url || row.website_url);
     if (!sourceUrl) {
       return normalizeRawItem(row, "manual");
@@ -1888,15 +1939,29 @@ async function enrichManualRow(row = {}) {
 
     let fetchResult = null;
     let fetchError = "";
+    let fetchTarget = sourceUrl;
     try {
-      fetchResult = await fetchUrlMetadata(sourceUrl);
+      try {
+        const h = new URL(sourceUrl).hostname.toLowerCase();
+        if (h === "maps.app.goo.gl" || h === "goo.gl") fetchTarget = await resolveMapsShortLink(sourceUrl);
+      } catch { fetchTarget = sourceUrl; }
+      fetchResult = await fetchUrlMetadata(fetchTarget);
     } catch (error) {
       fetchError = toText(error?.message || "metadata fetch failed");
     }
 
-    const finalUrl = toText(fetchResult?.finalUrl || sourceUrl);
+    const finalUrl = toText(fetchResult?.finalUrl || fetchTarget || sourceUrl);
     const metadata = fetchResult?.metadata || {};
     const resolvedManualUrlDetails = selectManualGoogleMapsDetails(finalUrl, sourceUrl) || sourceManualUrlDetails;
+    const isMapsPage = Boolean(resolvedManualUrlDetails);
+    const needsOgCenter = isMapsPage
+      && (resolvedManualUrlDetails.latitude == null || resolvedManualUrlDetails.longitude == null);
+    const ogCenter = needsOgCenter ? (metadata.static_map_center || null) : null;
+    let isMobileShareLink = false;
+    try { isMobileShareLink = new URL(sourceUrl).hostname.toLowerCase() === "maps.app.goo.gl"; } catch {}
+    const placeLookup = isMobileShareLink && needsOgCenter && resolvedManualUrlDetails?.title
+      ? await lookupPlaceByTextNear(resolvedManualUrlDetails.title, ogCenter, null)
+      : null;
     const host = (() => {
       try {
         return toHostLabel(new URL(finalUrl).hostname);
@@ -1925,16 +1990,16 @@ async function enrichManualRow(row = {}) {
     const preferredCategory = rowCategory && rowCategory !== "attractions" ? rowCategory : "";
     const description = uniqueTextList([
       safeRowDescription,
-      metadata.description,
+      isMapsPage ? "" : metadata.description,
       addressText,
       openingHours[0] || "",
     ]).join(" | ") || (host ? `Imported from pasted URL: ${host}` : "Imported from pasted URL");
     const isGoogleMapsPlaceUrl = isRecognizedGoogleMapsUrl(finalUrl) || isRecognizedGoogleMapsUrl(sourceUrl);
     const reliableMetadataTitle = isGoogleMapsPlaceUrl && isGenericGoogleMapsFetchedTitle(metadata.title) ? "" : metadata.title;
     const googleMapsFallbackTitle = firstNonEmpty(resolvedManualUrlDetails?.title, buildFallbackTitle(finalUrl));
-    const title = isGoogleMapsPlaceUrl
+    const title = placeLookup?.name || (isGoogleMapsPlaceUrl
       ? firstNonEmpty(safeRowTitle, reliableMetadataTitle, googleMapsFallbackTitle)
-      : firstNonEmpty(reliableMetadataTitle, safeRowTitle, buildFallbackTitle(finalUrl));
+      : firstNonEmpty(reliableMetadataTitle, safeRowTitle, buildFallbackTitle(finalUrl)));
     const imageUrl = firstNonEmpty(row.image, row.image_url, metadata.image, mediaUrls[0]);
     const canonicalUrl = firstNonEmpty(metadata.canonical, finalUrl);
     const resolvedCategory = firstNonEmpty(preferredCategory, metadata.category, rowCategory, "attractions");
@@ -1956,8 +2021,9 @@ async function enrichManualRow(row = {}) {
         tags,
         source_ref: firstNonEmpty(row.source_ref, canonicalUrl, finalUrl),
         map_url: toText(resolvedManualUrlDetails?.mapUrl),
-        latitude: resolvedManualUrlDetails?.latitude ?? metadata.latitude,
-        longitude: resolvedManualUrlDetails?.longitude ?? metadata.longitude,
+        google_place_id: placeLookup?.place_id || "",
+        latitude: (resolvedManualUrlDetails?.latitude ?? metadata.latitude) ?? placeLookup?.lat ?? ogCenter?.lat ?? null,
+        longitude: (resolvedManualUrlDetails?.longitude ?? metadata.longitude) ?? placeLookup?.lng ?? ogCenter?.lng ?? null,
         rating: metadata.rating,
         user_rating_count: metadata.reviewCount,
         review_count: metadata.reviewCount,
@@ -1974,6 +2040,7 @@ async function enrichManualRow(row = {}) {
           fetched_url: finalUrl,
           fetched_content_type: toText(fetchResult?.contentType),
           metadata_fetch_error: fetchError || null,
+          places_lookup: placeLookup,
           extracted_metadata: {
             title: toText(metadata.title),
             description: toText(metadata.description),
@@ -2040,6 +2107,7 @@ async function enrichManualRow(row = {}) {
 }
 
 async function enrichManualRowWithTimeout(row = {}) {
+  row = unwrapManualRowUrls(row);
   let timer = null;
   try {
     return await Promise.race([

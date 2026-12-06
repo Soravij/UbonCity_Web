@@ -401,3 +401,25 @@ Merge เข้า main (git log --merges 702ff31..0159db6)
 - Sor ทำเอง: ร้านขนม 7 ร้าน (#339, #328, #312, #300, #299, #208, #144); ตัดสิน #250 / #278 / #285; ยืนยันการรวม #271; ปลด claim ของ #283
 - พักไว้: ททท., esanpedia, Facebook, trip.com/booking/เว็บร้าน
 - ยอมรับไว้: SQL TRIM แคบกว่า JS trim (VT, FF, U+2003 ฯลฯ) — แถวที่ padding ด้วยอักขระเหล่านี้หลุด pre-filter (collector/db/repository.mjs:11294-11300, :11356)
+
+## ธ.ค. 2026 — raw-quick / field-work (branch `feat/raw-quick`)
+
+หน้าใหม่
+- quick-add, quick-clean — owner/admin
+- field-work — user/freelance + owner; ส่งงานและ resubmit จากมือถือได้
+
+Redirect มือถือ/แท็บเล็ต (`collector/server/public/mobile-role-redirect.js`)
+- เงื่อนไข: pointer coarse + ด้านสั้นของจอ ≤1024
+- user/freelance → `/field-work.html`; owner/admin → `/quick-add.html`
+- `?tab=work` ไม่ redirect; key `ubon_force_desktop` บังคับโหมดเดสก์ท็อป; ปุ่ม "โหมดมือถือ" ล้าง key
+- header มือถือ ≤1024px ของ 3 หน้า (UbonCity.com + ☰)
+
+ข้อเท็จจริงสำคัญ
+- submit ต้องส่ง `media_payload_json.assets` ครบทุกไฟล์ ไม่งั้นไฟล์ของรอบนั้นถูกลบ (collector/server/index.mjs:11612-11614, 6226-6236)
+- การส่งงานภาคสนามไม่ลบ raw — raw ถูกลบที่ submit-admin-review (collector/server/index.mjs:13692)
+- label/hint ช่อง additional_text บนมือถือลอกจากฟอร์มเว็บ (field-work.html, field-work-core.js)
+
+Backlog
+- การ์ดช็อต `?tab=work` ฝั่งคอมนับจาก local queue (app.js)
+- double-submit race ฝั่ง server
+- owner บน `/` ใช้ redirect แทน ☰
