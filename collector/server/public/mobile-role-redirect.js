@@ -28,7 +28,9 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         var role = d && d.user && d.user.role;
-        if ((role === "user" || role === "freelance") && !tabBlocks()) location.replace("/field-work.html");
+        var target = (role === "user" || role === "freelance") ? "/field-work.html"
+          : (role === "owner" || role === "admin") ? "/quick-add.html" : "";
+        if (target && !tabBlocks()) location.replace(target);
       })
       .catch(function () {});
   }
