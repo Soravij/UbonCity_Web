@@ -68,7 +68,9 @@ import {
   runAiDraftStage,
   runCleanStage,
   runQualityStage,
+  syncCtaSuggestionsIntoRequestedChecks,
 } from "../services/workflow.mjs";
+import { ensureCtaContactGroup } from "./cta-requested-checks.mjs";
 import { generateExecutionChannelForItem } from "../services/execution-generation.mjs";
 import { buildCleanStructuredContext, computeCompleteness, validateCleanMinimum } from "../services/clean-context.mjs";
 import {
@@ -14555,9 +14557,21 @@ app.post("/api/quick/start-field", requireRole("admin"), workflowRateLimit, (req
       if (String(before?.production_state || "") !== "generated") {
         throw Object.assign(new Error(`สถานะต้องเป็น generated (ตอนนี้ ${before?.production_state || "-"})`), { status: 409 });
       }
-      const fieldPack = repo.getCurrentFieldPackByItem(id);
+      let fieldPack = repo.getCurrentFieldPackByItem(id);
       if (!fieldPack) throw Object.assign(new Error("ยังไม่มี field pack"), { status: 409 });
       fieldPackId = Number(fieldPack.id || 0);
+
+      // Quick path skips the Item Editor, which is the only place the cta_contact group is created.
+      // Seed it here so the handoff snapshot taken below carries CTA checks.
+      const ensuredCta = ensureCtaContactGroup(fieldPack.requested_checks_json, item.type);
+      if (ensuredCta.changed) {
+        const synced = syncCtaSuggestionsIntoRequestedChecks(ensuredCta.value, fieldPack.ai_cta_contact_json);
+        repo.updateFieldPack(fieldPack.id, {
+          requested_checks_json: synced || ensuredCta.value,
+          updated_by: actor,
+        });
+        fieldPack = repo.getCurrentFieldPackByItem(id);
+      }
 
       if (String(fieldPack.status || "") !== "ready_for_field") {
         assertFieldPackReadyProductionGate(item, fieldPack.status, "ready_for_field");
