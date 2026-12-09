@@ -44,6 +44,6 @@ export function ensureCtaContactGroup(requestedChecks, contentType) {
   }
   return {
     changed: true,
-    value: { ...base, version: base.version || 1, groups: [...groups, buildCtaContactGroup()] },
+    value: { ...base, version: base.version || 1, groups: [buildCtaContactGroup(), ...groups] },
   };
 }
