@@ -2149,7 +2149,7 @@ function assertAgentFieldPackContract(fieldPack) {
 // suggestions this run resolved, or a value the approved context no longer supports would keep
 // prefilling the worker's Work Return form until someone happened to re-save the Item Editor.
 // Only value/source move: which checks are requested, their labels and answer types stay the curator's.
-function syncCtaSuggestionsIntoRequestedChecks(requestedChecksJson, ctaSuggestions) {
+export function syncCtaSuggestionsIntoRequestedChecks(requestedChecksJson, ctaSuggestions) {
   const groups = Array.isArray(requestedChecksJson?.groups) ? requestedChecksJson.groups : null;
   if (!groups?.some((group) => String(group?.group_key || "").trim().toLowerCase() === "cta_contact")) return null;
   const cta = ctaSuggestions && typeof ctaSuggestions === "object" && !Array.isArray(ctaSuggestions) ? ctaSuggestions : {};
