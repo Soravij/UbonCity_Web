@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.dirname(__dirname);
+const source = fs.readFileSync(path.join(root, "server", "index.mjs"), "utf8");
+
+const ADMIN_ID = 5;
+const OWNER_ID = 1;
+
+function extractFunction(name) {
+  const start = source.indexOf(`function ${name}`);
+  if (start < 0) throw new Error(`missing function ${name}`);
+  const open = source.indexOf("{", source.indexOf(")", start));
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "{") depth += 1;
+    if (source[i] === "}") {
+      depth -= 1;
+      if (!depth) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`unclosed function ${name}`);
+}
+
+function makeResponse() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+  };
+}
+
+function makeAdminRequest() {
+  return { authUser: { id: ADMIN_ID, role: "admin" } };
+}
+
+function buildAccessHooks(items = []) {
+  const users = new Map([
+    [OWNER_ID, { id: OWNER_ID, managed_by_user_id: null }],
+    [ADMIN_ID, { id: ADMIN_ID, managed_by_user_id: null }],
+  ]);
+
+  const context = {
+    db: {
+      prepare() {
+        return { get: (id) => users.get(Number(id)) };
+      },
+    },
+    repo: {
+      getItem: (id) => items.find((item) => item.id === Number(id)) || null,
+      listAssignmentsByItem: () => [],
+    },
+    normalizeUserRole(value, fallback = "user") {
+      return String(value || "").trim().toLowerCase() || fallback;
+    },
+    assertKnownWorkflowModelStates() {},
+  };
+
+  const compiled = [
+    "normalizePolicyRole",
+    "actorPolicyRole",
+    "isOwnerUser",
+    "getAuthUserId",
+    "canAssignToUserByManagementLine",
+    "canSeeUserByManagementLine",
+    "canSeeManagedWorkForUser",
+    "canSeeAssignmentByManagementLine",
+    "hasAssignmentAccess",
+    "hasAssignmentSubmissionAccess",
+    "listEditorialAssignmentsByItem",
+    "selectPrimaryEditorialAssignment",
+    "getPrimaryEditorialAssignment",
+    "canSeeRawPoolInItemsQueue",
+    "isClaimableRawPoolItem",
+    "hasItemBriefAccess",
+    "canMutateItemByManagementLine",
+    "ensureItemMutationAccess",
+  ].map(extractFunction).join("\n");
+
+  vm.runInNewContext(compiled, context, { filename: "admin-self-access-test.js" });
+  return context;
+}
+
+test("admin reads own-claimed and raw-pool item briefs, not the owner's claim", () => {
+  const { hasItemBriefAccess, isClaimableRawPoolItem } = buildAccessHooks([
+    { id: 101, claimed_by_user_id: ADMIN_ID },
+    { id: 102, claimed_by_user_id: null },
+    { id: 103, claimed_by_user_id: OWNER_ID },
+  ]);
+
+  assert.equal(hasItemBriefAccess(makeAdminRequest(), 101), true);
+  assert.equal(isClaimableRawPoolItem({ id: 102, claimed_by_user_id: null }), true);
+  assert.equal(hasItemBriefAccess(makeAdminRequest(), 102), true);
+  assert.equal(hasItemBriefAccess(makeAdminRequest(), 103), false);
+});
+
+test("admin has assignment and submission access to own assignment only", () => {
+  const { hasAssignmentAccess, hasAssignmentSubmissionAccess } = buildAccessHooks();
+  const own = { assignment_kind: "field", assignee_user_id: ADMIN_ID, assigned_by_user_id: ADMIN_ID };
+  const owners = { assignment_kind: "field", assignee_user_id: OWNER_ID, assigned_by_user_id: OWNER_ID };
+
+  assert.equal(hasAssignmentAccess(makeAdminRequest(), own), true);
+  assert.equal(hasAssignmentSubmissionAccess(makeAdminRequest(), own), true);
+  assert.equal(hasAssignmentAccess(makeAdminRequest(), owners), false);
+  assert.equal(hasAssignmentSubmissionAccess(makeAdminRequest(), owners), false);
+});
+
+test("admin mutates own-claimed item only when the route passes allowSelf", () => {
+  const { ensureItemMutationAccess } = buildAccessHooks();
+  const item = { id: 101, claimed_by_user_id: ADMIN_ID };
+
+  const allowed = makeResponse();
+  assert.equal(ensureItemMutationAccess(makeAdminRequest(), allowed, item, { allowSelf: true }), true);
+  assert.equal(allowed.statusCode, 200);
+
+  const denied = makeResponse();
+  assert.equal(ensureItemMutationAccess(makeAdminRequest(), denied, item), false);
+  assert.equal(denied.statusCode, 403);
+});

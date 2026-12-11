@@ -2787,7 +2787,7 @@ function hasAssignmentSubmissionAccess(req, assignment, role = actorPolicyRole(r
   const actorId = getAuthUserId(req.authUser);
   if (!actorId) return false;
   if (role === "owner") return true;
-  if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment);
+  if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment, { allowSelf: true });
   const assignmentKind = String(assignment?.assignment_kind || "").trim().toLowerCase();
   const assigneeUserId = Number(assignment?.assignee_user_id || 0);
   if (assigneeUserId > 0) {
@@ -3167,7 +3167,7 @@ function hasAssignmentAccess(req, assignment, role = actorPolicyRole(req)) {
   const actorId = getAuthUserId(req.authUser);
   if (role === "owner") return true;
   if (!actorId) return false;
-  if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment);
+  if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment, { allowSelf: true });
   if (!assignmentAssigneeId) {
     return role === "user" && assignedByUserId === actorId;
   }
@@ -3806,7 +3806,10 @@ function hasItemBriefAccess(req, contentItemId, role = actorPolicyRole(req)) {
   const actorId = getAuthUserId(req.authUser);
   if (!actorId) return false;
   const claimedByUserId = Number(item?.claimed_by_user_id || 0) || 0;
-  if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId)) {
+  if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId, { allowSelf: true })) {
+    return true;
+  }
+  if (!claimedByUserId && canSeeRawPoolInItemsQueue(req.authUser) && isClaimableRawPoolItem(item)) {
     return true;
   }
   const primaryAssignment = getPrimaryEditorialAssignment(id);
@@ -13393,7 +13396,7 @@ app.patch("/api/items/:id/reference-media/:referenceMediaId/selected", requireRo
     res.status(404).json({ error: "Item not found" });
     return;
   }
-  if (!ensureItemMutationAccess(req, res, item, { allowAssignedSelf: true })) {
+  if (!ensureItemMutationAccess(req, res, item, { allowAssignedSelf: true, allowSelf: true })) {
     return;
   }
 
@@ -14542,7 +14545,7 @@ app.post("/api/quick/start-field", requireRole("admin"), workflowRateLimit, (req
     const item = repo.getItem(id);
     if (!item) { res.status(404).json({ error: "ไม่พบ item" }); return; }
     if (item.type !== "place") { res.status(409).json({ error: "ใช้ได้เฉพาะสถานที่" }); return; }
-    if (!ensureItemMutationAccess(req, res, item) || !ensurePrepItemEditAccess(req, res, item)) {
+    if (!ensureItemMutationAccess(req, res, item, { allowSelf: true }) || !ensurePrepItemEditAccess(req, res, item)) {
       return;
     }
     const role = actorPolicyRole(req);
