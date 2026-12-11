@@ -11,6 +11,7 @@ const source = fs.readFileSync(path.join(root, "server", "index.mjs"), "utf8");
 
 const ADMIN_ID = 5;
 const OWNER_ID = 1;
+const OTHER_USER_ID = 9;
 
 function extractFunction(name) {
   const start = source.indexOf(`function ${name}`);
@@ -40,10 +41,11 @@ function makeAdminRequest() {
   return { authUser: { id: ADMIN_ID, role: "admin" } };
 }
 
-function buildAccessHooks(items = []) {
+function buildAccessHooks(items = [], assignments = []) {
   const users = new Map([
     [OWNER_ID, { id: OWNER_ID, managed_by_user_id: null }],
     [ADMIN_ID, { id: ADMIN_ID, managed_by_user_id: null }],
+    [OTHER_USER_ID, { id: OTHER_USER_ID, managed_by_user_id: null }],
   ]);
 
   const context = {
@@ -54,7 +56,7 @@ function buildAccessHooks(items = []) {
     },
     repo: {
       getItem: (id) => items.find((item) => item.id === Number(id)) || null,
-      listAssignmentsByItem: () => [],
+      listAssignmentsByItem: (id) => assignments.filter((row) => row.content_item_id === Number(id)),
     },
     normalizeUserRole(value, fallback = "user") {
       return String(value || "").trim().toLowerCase() || fallback;
@@ -98,6 +100,15 @@ test("admin reads own-claimed and raw-pool item briefs, not the owner's claim", 
   assert.equal(isClaimableRawPoolItem({ id: 102, claimed_by_user_id: null }), true);
   assert.equal(hasItemBriefAccess(makeAdminRequest(), 102), true);
   assert.equal(hasItemBriefAccess(makeAdminRequest(), 103), false);
+});
+
+test("unclaimed item assigned to another user is not readable as raw pool", () => {
+  const { hasItemBriefAccess } = buildAccessHooks(
+    [{ id: 104, claimed_by_user_id: null }],
+    [{ content_item_id: 104, assignment_kind: "field", assignee_user_id: OTHER_USER_ID, assigned_by_user_id: OWNER_ID }],
+  );
+
+  assert.equal(hasItemBriefAccess(makeAdminRequest(), 104), false);
 });
 
 test("admin has assignment and submission access to own assignment only", () => {

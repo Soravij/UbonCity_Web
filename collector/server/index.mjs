@@ -3809,7 +3809,8 @@ function hasItemBriefAccess(req, contentItemId, role = actorPolicyRole(req)) {
   if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId, { allowSelf: true })) {
     return true;
   }
-  if (!claimedByUserId && canSeeRawPoolInItemsQueue(req.authUser) && isClaimableRawPoolItem(item)) {
+  if (!claimedByUserId && canSeeRawPoolInItemsQueue(req.authUser) && isClaimableRawPoolItem(item)
+    && !(repo.listAssignmentsByItem(id) || []).length) {
     return true;
   }
   const primaryAssignment = getPrimaryEditorialAssignment(id);

@@ -203,10 +203,13 @@ function loadAssignmentManagementScopeHooks(users = [], options = {}) {
       const normalized = String(value || "").trim().toLowerCase();
       return normalized || fallback;
     },
+    assertKnownWorkflowModelStates() {},
     console,
   };
   const source = `
 ${extractNamedFunctionSource(indexServer, "actorPolicyRole")}
+${extractNamedFunctionSource(indexServer, "canSeeRawPoolInItemsQueue")}
+${extractNamedFunctionSource(indexServer, "isClaimableRawPoolItem")}
 ${extractNamedFunctionSource(indexServer, "isManagedContributorByUser")}
 ${extractNamedFunctionSource(indexServer, "getUserAssignmentRole")}
 ${extractNamedFunctionSource(indexServer, "isOwnerUser")}
@@ -1371,7 +1374,7 @@ test("item brief access follows assignment and claim scope instead of global adm
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 100, "admin"), true);
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 101, "admin"), false);
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 103, "admin"), false);
-  assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 102, "admin"), false);
+  assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 102, "admin"), true);
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 999, "admin"), false);
 
   assert.equal(hasItemBriefAccess({ authUser: { id: 11, role: "user" } }, 102, "user"), false);
@@ -1453,10 +1456,10 @@ test("assignment routes use management-line scope helpers instead of global admi
     "function canMutateItemByManagementLine(authUser, item, options) {",
     "function ensureItemMutationAccess(req, res, item, options = {}) {",
     "function ensureArticleProcessTransitionAccess(req, res, item, nextStatus) {",
-    'if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment);',
+    'if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment, { allowSelf: true });',
     'if (assigneeUserId > 0) return canSeeManagedWorkForUser(authUser, assigneeUserId);',
     'const claimedByUserId = Number(item?.claimed_by_user_id || 0) || 0;',
-    'if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId)) {',
+    'if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId, { allowSelf: true })) {',
     'if (!canClaimItemByManagementLine(req.authUser, decoratedCurrent)) {',
     'if (!canTakeOverPrepClaim(actorRole, claimantRole) || !canTakeOverItemByManagementLine(req.authUser, decoratedCurrent)) {',
     'if ((role === "admin" || role === "user") && canMutateItemByManagementLine(req.authUser, item)) {',
