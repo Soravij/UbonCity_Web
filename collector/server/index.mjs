@@ -3809,8 +3809,8 @@ function hasItemBriefAccess(req, contentItemId, role = actorPolicyRole(req)) {
   if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId, { allowSelf: true })) {
     return true;
   }
-  if (!claimedByUserId && canSeeRawPoolInItemsQueue(req.authUser) && isClaimableRawPoolItem(item)
-    && !(repo.listAssignmentsByItem(id) || []).length) {
+  if (!claimedByUserId && canSeeRawPoolInItemsQueue(req.authUser)
+    && canClaimItemByManagementLine(req.authUser, attachItemScopeMetadata(req.authUser, attachSingleItemClaimUser(item)))) {
     return true;
   }
   const primaryAssignment = getPrimaryEditorialAssignment(id);
@@ -3930,7 +3930,7 @@ function canMutateItemByManagementLine(authUser, item, options) {
     return assignments.some((assignment) => {
       const assigneeUserId = Number(assignment?.assignee_user_id || 0) || 0;
       if (assigneeUserId > 0) {
-        return canSeeManagedWorkForUser(authUser, assigneeUserId, { allowSelf });
+        return canSeeManagedWorkForUser(authUser, assigneeUserId);
       }
       return false;
     });

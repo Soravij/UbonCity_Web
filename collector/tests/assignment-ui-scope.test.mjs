@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { ASSIGNMENT_STATES, PLACE_REVIEW_FLAGS, PRODUCTION_STATES, PUBLICATION_STATES, createRepository } from "../db/repository.mjs";
+import { hasOpenAssignment } from "../services/publishable-assignment-candidate.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const collectorRoot = path.dirname(__dirname);
@@ -203,10 +204,36 @@ function loadAssignmentManagementScopeHooks(users = [], options = {}) {
       const normalized = String(value || "").trim().toLowerCase();
       return normalized || fallback;
     },
-    assertKnownWorkflowModelStates() {},
+    listUsersByIds: () => [],
+    hasOpenAssignment,
+    PRODUCTION_STATES,
+    PUBLICATION_STATES,
+    PLACE_REVIEW_FLAGS,
+    URL,
+    URLSearchParams,
     console,
   };
   const source = `
+${indexServer.match(/const GOOGLE_MAPS_PHOTO_PROXY_PATH = [^;]+;/)[0]}
+${indexServer.match(/const PRIMARY_OPEN_ASSIGNMENT_STATE_PRIORITY = [^;]+;/)[0]}
+${extractNamedFunctionSource(indexServer, "findUnknownWorkflowModelState")}
+${extractNamedFunctionSource(indexServer, "logUnknownWorkflowModelState")}
+${extractNamedFunctionSource(indexServer, "assertKnownWorkflowModelStates")}
+${extractNamedFunctionSource(indexServer, "toPositiveIntWithinRange")}
+${extractNamedFunctionSource(indexServer, "parseGoogleMapsPhotoProxyValue")}
+${extractNamedFunctionSource(indexServer, "parseLegacyGoogleMapsPhotoUrl")}
+${extractNamedFunctionSource(indexServer, "buildGoogleMapsPhotoProxyPath")}
+${extractNamedFunctionSource(indexServer, "sanitizeGoogleMapsPhotoUrl")}
+${extractNamedFunctionSource(indexServer, "sanitizeItemForResponse")}
+${extractNamedFunctionSource(indexServer, "buildItemWorkScopeState")}
+${extractNamedFunctionSource(indexServer, "buildViewerScopeReason")}
+${extractNamedFunctionSource(indexServer, "buildItemCurrentHolder")}
+${extractNamedFunctionSource(indexServer, "buildItemAssignmentOwner")}
+${extractNamedFunctionSource(indexServer, "selectPrimaryOpenAssignment")}
+${extractNamedFunctionSource(indexServer, "resolveItemScopeContext")}
+${extractNamedFunctionSource(indexServer, "attachItemScopeMetadata")}
+${extractNamedFunctionSource(indexServer, "attachItemClaimUsers")}
+${extractNamedFunctionSource(indexServer, "attachSingleItemClaimUser")}
 ${extractNamedFunctionSource(indexServer, "actorPolicyRole")}
 ${extractNamedFunctionSource(indexServer, "canSeeRawPoolInItemsQueue")}
 ${extractNamedFunctionSource(indexServer, "isClaimableRawPoolItem")}

@@ -5,6 +5,9 @@ import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
+import { PLACE_REVIEW_FLAGS, PRODUCTION_STATES, PUBLICATION_STATES } from "../db/repository.mjs";
+import { hasOpenAssignment } from "../services/publishable-assignment-candidate.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(__dirname);
 const source = fs.readFileSync(path.join(root, "server", "index.mjs"), "utf8");
@@ -61,10 +64,39 @@ function buildAccessHooks(items = [], assignments = []) {
     normalizeUserRole(value, fallback = "user") {
       return String(value || "").trim().toLowerCase() || fallback;
     },
-    assertKnownWorkflowModelStates() {},
+    listUsersByIds: () => [],
+    hasOpenAssignment,
+    PRODUCTION_STATES,
+    PUBLICATION_STATES,
+    PLACE_REVIEW_FLAGS,
+    URL,
+    URLSearchParams,
   };
 
-  const compiled = [
+  const constants = [
+    /const GOOGLE_MAPS_PHOTO_PROXY_PATH = [^;]+;/,
+    /const PRIMARY_OPEN_ASSIGNMENT_STATE_PRIORITY = [^;]+;/,
+  ].map((pattern) => source.match(pattern)[0]);
+
+  const functions = [
+    "findUnknownWorkflowModelState",
+    "logUnknownWorkflowModelState",
+    "assertKnownWorkflowModelStates",
+    "toPositiveIntWithinRange",
+    "parseGoogleMapsPhotoProxyValue",
+    "parseLegacyGoogleMapsPhotoUrl",
+    "buildGoogleMapsPhotoProxyPath",
+    "sanitizeGoogleMapsPhotoUrl",
+    "sanitizeItemForResponse",
+    "buildItemWorkScopeState",
+    "buildViewerScopeReason",
+    "buildItemCurrentHolder",
+    "buildItemAssignmentOwner",
+    "selectPrimaryOpenAssignment",
+    "resolveItemScopeContext",
+    "attachItemScopeMetadata",
+    "attachItemClaimUsers",
+    "attachSingleItemClaimUser",
     "normalizePolicyRole",
     "actorPolicyRole",
     "isOwnerUser",
@@ -80,12 +112,13 @@ function buildAccessHooks(items = [], assignments = []) {
     "getPrimaryEditorialAssignment",
     "canSeeRawPoolInItemsQueue",
     "isClaimableRawPoolItem",
+    "canClaimItemByManagementLine",
     "hasItemBriefAccess",
     "canMutateItemByManagementLine",
     "ensureItemMutationAccess",
-  ].map(extractFunction).join("\n");
+  ].map(extractFunction);
 
-  vm.runInNewContext(compiled, context, { filename: "admin-self-access-test.js" });
+  vm.runInNewContext([...constants, ...functions].join("\n"), context, { filename: "admin-self-access-test.js" });
   return context;
 }
 
@@ -109,6 +142,36 @@ test("unclaimed item assigned to another user is not readable as raw pool", () =
   );
 
   assert.equal(hasItemBriefAccess(makeAdminRequest(), 104), false);
+});
+
+for (const productionState of ["analyzed", "generated"]) {
+  test(`admin reads an unclaimed, unassigned item in ${productionState}`, () => {
+    const { hasItemBriefAccess } = buildAccessHooks([
+      { id: 105, claimed_by_user_id: null, production_state: productionState, publication_state: "draft" },
+    ]);
+
+    assert.equal(hasItemBriefAccess(makeAdminRequest(), 105), true);
+  });
+}
+
+test("a completed own assignment does not let admin mutate the owner's claim", () => {
+  const { ensureItemMutationAccess } = buildAccessHooks(
+    [],
+    [{ content_item_id: 106, assignment_kind: "field", assignee_user_id: ADMIN_ID, state: "completed" }],
+  );
+  const res = makeResponse();
+  const item = { id: 106, claimed_by_user_id: OWNER_ID };
+
+  assert.equal(ensureItemMutationAccess(makeAdminRequest(), res, item, { allowAssignedSelf: true, allowSelf: true }), false);
+  assert.equal(res.statusCode, 403);
+});
+
+test("admin cannot read an unclaimed, unassigned item in ready_for_publish", () => {
+  const { hasItemBriefAccess } = buildAccessHooks([
+    { id: 107, claimed_by_user_id: null, production_state: "ready_for_publish", publication_state: "draft" },
+  ]);
+
+  assert.equal(hasItemBriefAccess(makeAdminRequest(), 107), false);
 });
 
 test("admin has assignment and submission access to own assignment only", () => {
