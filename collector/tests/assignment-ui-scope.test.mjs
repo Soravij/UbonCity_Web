@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { ASSIGNMENT_STATES, PLACE_REVIEW_FLAGS, PRODUCTION_STATES, PUBLICATION_STATES, createRepository } from "../db/repository.mjs";
+import { hasOpenAssignment } from "../services/publishable-assignment-candidate.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const collectorRoot = path.dirname(__dirname);
@@ -203,10 +204,39 @@ function loadAssignmentManagementScopeHooks(users = [], options = {}) {
       const normalized = String(value || "").trim().toLowerCase();
       return normalized || fallback;
     },
+    listUsersByIds: () => [],
+    hasOpenAssignment,
+    PRODUCTION_STATES,
+    PUBLICATION_STATES,
+    PLACE_REVIEW_FLAGS,
+    URL,
+    URLSearchParams,
     console,
   };
   const source = `
+${indexServer.match(/const GOOGLE_MAPS_PHOTO_PROXY_PATH = [^;]+;/)[0]}
+${indexServer.match(/const PRIMARY_OPEN_ASSIGNMENT_STATE_PRIORITY = [^;]+;/)[0]}
+${extractNamedFunctionSource(indexServer, "findUnknownWorkflowModelState")}
+${extractNamedFunctionSource(indexServer, "logUnknownWorkflowModelState")}
+${extractNamedFunctionSource(indexServer, "assertKnownWorkflowModelStates")}
+${extractNamedFunctionSource(indexServer, "toPositiveIntWithinRange")}
+${extractNamedFunctionSource(indexServer, "parseGoogleMapsPhotoProxyValue")}
+${extractNamedFunctionSource(indexServer, "parseLegacyGoogleMapsPhotoUrl")}
+${extractNamedFunctionSource(indexServer, "buildGoogleMapsPhotoProxyPath")}
+${extractNamedFunctionSource(indexServer, "sanitizeGoogleMapsPhotoUrl")}
+${extractNamedFunctionSource(indexServer, "sanitizeItemForResponse")}
+${extractNamedFunctionSource(indexServer, "buildItemWorkScopeState")}
+${extractNamedFunctionSource(indexServer, "buildViewerScopeReason")}
+${extractNamedFunctionSource(indexServer, "buildItemCurrentHolder")}
+${extractNamedFunctionSource(indexServer, "buildItemAssignmentOwner")}
+${extractNamedFunctionSource(indexServer, "selectPrimaryOpenAssignment")}
+${extractNamedFunctionSource(indexServer, "resolveItemScopeContext")}
+${extractNamedFunctionSource(indexServer, "attachItemScopeMetadata")}
+${extractNamedFunctionSource(indexServer, "attachItemClaimUsers")}
+${extractNamedFunctionSource(indexServer, "attachSingleItemClaimUser")}
 ${extractNamedFunctionSource(indexServer, "actorPolicyRole")}
+${extractNamedFunctionSource(indexServer, "canSeeRawPoolInItemsQueue")}
+${extractNamedFunctionSource(indexServer, "isClaimableRawPoolItem")}
 ${extractNamedFunctionSource(indexServer, "isManagedContributorByUser")}
 ${extractNamedFunctionSource(indexServer, "getUserAssignmentRole")}
 ${extractNamedFunctionSource(indexServer, "isOwnerUser")}
@@ -1371,7 +1401,7 @@ test("item brief access follows assignment and claim scope instead of global adm
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 100, "admin"), true);
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 101, "admin"), false);
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 103, "admin"), false);
-  assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 102, "admin"), false);
+  assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 102, "admin"), true);
   assert.equal(hasItemBriefAccess({ authUser: { id: 10, role: "admin" } }, 999, "admin"), false);
 
   assert.equal(hasItemBriefAccess({ authUser: { id: 11, role: "user" } }, 102, "user"), false);
@@ -1453,10 +1483,10 @@ test("assignment routes use management-line scope helpers instead of global admi
     "function canMutateItemByManagementLine(authUser, item, options) {",
     "function ensureItemMutationAccess(req, res, item, options = {}) {",
     "function ensureArticleProcessTransitionAccess(req, res, item, nextStatus) {",
-    'if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment);',
+    'if (role === "admin") return canSeeAssignmentByManagementLine(req.authUser, assignment, { allowSelf: true });',
     'if (assigneeUserId > 0) return canSeeManagedWorkForUser(authUser, assigneeUserId);',
     'const claimedByUserId = Number(item?.claimed_by_user_id || 0) || 0;',
-    'if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId)) {',
+    'if (claimedByUserId > 0 && canSeeManagedWorkForUser(req.authUser, claimedByUserId, { allowSelf: true })) {',
     'if (!canClaimItemByManagementLine(req.authUser, decoratedCurrent)) {',
     'if (!canTakeOverPrepClaim(actorRole, claimantRole) || !canTakeOverItemByManagementLine(req.authUser, decoratedCurrent)) {',
     'if ((role === "admin" || role === "user") && canMutateItemByManagementLine(req.authUser, item)) {',
